@@ -6,10 +6,12 @@
 //   bun scripts/auth-sweep.ts --prod   against production with env-manager prod's token
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readEnv } from "./lib";
+import { envValues } from "./lib";
 
 const prod = process.argv.includes("--prod");
-const { SERVER_URL: base, API_TOKEN: token } = prod ? readEnv("prod") : process.env;
+const { SERVER_URL: base, API_TOKEN: token } = prod
+  ? envValues("prod", ["SERVER_URL", "API_TOKEN"])
+  : process.env;
 if (!base || !token)
   throw new Error("SERVER_URL and API_TOKEN must be set; run from the repo root or pass --prod");
 

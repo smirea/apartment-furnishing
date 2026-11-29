@@ -76,7 +76,7 @@ jobs:
             exit 1
           fi
       - name: Required Worker secrets
-        run: bun scripts/secrets.ts verify
+        run: bun scripts/verify-secrets.ts
       # Builds the UI, applies new D1 migrations, then deploys the Worker with the build as its static assets.
       - name: Deploy
         run: bun run deploy

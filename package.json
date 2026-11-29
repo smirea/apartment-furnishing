@@ -27,11 +27,11 @@
     "worktree:setup": "bun scripts/seed-db.ts",
     "deploy": "bun run build && bun --filter @repo/server deploy",
     "runner": "bun --filter @repo/runner start",
-    "runner:prod": "bun scripts/runner-prod.ts",
-    "secrets:push": "bun scripts/secrets.ts push",
-    "secrets:github": "bun scripts/secrets.ts github",
-    "secrets:check": "bun scripts/secrets.ts check",
-    "env:ios": "bun scripts/secrets.ts ios"
+    "runner:prod": "env-manager run --env prod -- bun apps/runner/src/index.ts",
+    "secrets:push": "env-manager sync cloudflare prod --cwd apps/server",
+    "secrets:github": "env-manager sync github prod",
+    "secrets:check": "env-manager sync cloudflare prod --cwd apps/server --check && env-manager sync github prod --check",
+    "env:ios": "env-manager run --env prod --only SERVER_URL,API_TOKEN -- bun scripts/ios-env.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

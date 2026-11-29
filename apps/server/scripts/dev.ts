@@ -2,16 +2,16 @@
 // from production when the local bucket lacks them.
 import env from "@repo/shared/env";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { readEnv } from "../../../scripts/lib";
+import { envValues } from "../../../scripts/lib";
 
 if (!env.API_TOKEN) throw new Error("API_TOKEN is not set in .env.local: env-manager down");
 const PERSIST = "../../.wrangler/state";
 const PRODUCTION = "https://apartment.stf.lol";
 
-// Production's media needs production's token, read from env-manager prod; without AWS access the fallback is off.
+// Production's media needs production's token, read from env-manager prod; without storage access the fallback is off.
 let fallback = "";
 try {
-  fallback = `ASSETS_FALLBACK_URL=${PRODUCTION}\nASSETS_FALLBACK_TOKEN=${readEnv("prod").API_TOKEN}\n`;
+  fallback = `ASSETS_FALLBACK_URL=${PRODUCTION}\nASSETS_FALLBACK_TOKEN=${envValues("prod", ["API_TOKEN"]).API_TOKEN}\n`;
 } catch (error) {
   console.warn(`No production media in dev: ${error instanceof Error ? error.message : error}`);
 }

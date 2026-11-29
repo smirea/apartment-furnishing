@@ -1,8 +1,7 @@
 /**
- * What the repository scripts share: a process runner, the dotenv reader, and the worktree list. No npm imports.
+ * What the repository scripts share: a process runner, the env-manager reader, and the worktree list. No npm imports.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Values = Record<string, string>;
@@ -35,33 +34,6 @@ export function run(
   return (result.stdout ?? "").trim();
 }
 
-/** Empty values count as unset and are left out. */
-export function parseDotenv(text: string): Values {
-  const values: Values = {};
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-    if (!match) continue;
-    const [, key, rest] = match as unknown as [string, string, string];
-    let value: string;
-    const quote = rest[0];
-    if ((quote === '"' || quote === "'") && rest.indexOf(quote, 1) > 0) {
-      value = rest.slice(1, rest.indexOf(quote, 1));
-    } else {
-      value = rest.replace(/(^|\s+)#.*$/, "").trim();
-    }
-    if (value) values[key] = value;
-  }
-  return values;
-}
-
-/** A worktree's `.env.override`, which `agent-t3-worktree setup` writes with its ports, or null without one. */
-export function readOverride(worktree: string): Values | null {
-  const file = join(worktree, ".env.override");
-  return existsSync(file) ? parseDotenv(readFileSync(file, "utf8")) : null;
-}
-
 export type Worktree = { path: string; branch?: string };
 
 /** Every worktree of the repository `cwd` is in. Throws when `git` fails, so a bad checkout never reads as "none". */
@@ -75,15 +47,24 @@ export function worktrees(cwd: string): Worktree[] {
     });
 }
 
-/** One stored env-manager environment, read without selecting it. Needs this Mac's AWS credentials. */
-export function readEnv(env: "dev" | "prod"): Values {
-  const result = spawnSync("env-manager", ["print", "apartment-furnishing", "-e", env], {
+/**
+ * The project's values as env-manager resolves them: the local ones, or a stored environment's when `env` names one,
+ * which needs this Mac's storage credentials. A name in `only` that has no value fails, naming it. Nothing here
+ * parses a values file: env-manager does the reading and hands over JSON.
+ */
+export function envValues(env?: "dev" | "prod", only?: readonly string[]): Values {
+  const args = [
+    "values",
+    ...(env ? ["--env", env] : []),
+    ...(only ? ["--only", only.join(",")] : []),
+  ];
+  const result = spawnSync("env-manager", args, {
     encoding: "utf8",
+    cwd: join(import.meta.dir, ".."),
   });
-  const section = /^\.env\.local$([\s\S]*?)(?:^files$|(?![\s\S]))/m.exec(result.stdout ?? "")?.[1];
-  if (result.status !== 0 || section === undefined)
+  if (result.status !== 0)
     throw new Error(
-      `env-manager print apartment-furnishing -e ${env} failed. It needs this Mac's AWS credentials.`,
+      `env-manager ${args.join(" ")} failed: ${(result.stderr || String(result.error)).trim()}`,
     );
-  return parseDotenv(section);
+  return JSON.parse(result.stdout) as Values;
 }

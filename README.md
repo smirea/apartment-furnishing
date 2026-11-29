@@ -63,7 +63,7 @@ Imports and the Codex builds need tools a Worker can't run (Camoufox, `codex`, `
 - `bun scripts/runner-service.ts setup` installs what the jobs need on the mini, checks out master in its `~/code/apartment-furnishing`, and (re)starts `bun run runner:prod` there as a LaunchAgent (logs in `~/Library/Logs/apartment-runner.log` on the mini). The runner doesn't follow master on its own: rerun `setup` to ship runner changes. `teardown` removes the agent and the checkout, and `status` shows the agent's state and log.
 - `bun run dev` runs everything locally: `wrangler dev` with its own D1 and R2 on `PORT`, Vite on `UI_PORT`, and a runner against them. `bun run worktree:setup` copies production's rows into the local database once, and media the local bucket lacks comes from production.
 - A push to master deploys from GitHub Actions after the checks pass: `bun run deploy` builds the UI, applies new migrations in `apps/server/migrations`, and runs `wrangler deploy`.
-- `scripts/secrets.ts` bridges env-manager (`dev` and `prod`) to the Worker (`bun run secrets:push`), GitHub (`bun run secrets:github`) and the iOS build (`bun run env:ios`); `bun run secrets:check` reports drift.
+- env-manager hands `prod` to the Worker (`bun run secrets:push`), GitHub (`bun run secrets:github`) and the iOS build (`bun run env:ios`); `bun run secrets:check` reports drift. `.env` names what each sync pushes, and no script parses a secret: one that needs a value runs under `env-manager run` or asks `env-manager values` for JSON.
 
 ## Ideas
 

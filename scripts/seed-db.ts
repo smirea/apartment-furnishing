@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readEnv, run, type Values } from "./lib";
+import { envValues, run, type Values } from "./lib";
 
 const SERVER = join(import.meta.dir, "../apps/server");
 const PERSIST = ["--persist-to", "../../.wrangler/state"];
@@ -19,12 +19,10 @@ const TABLES = [
   "layout_hidden",
 ];
 
-// Reading production needs its Cloudflare token, which only env-manager prod holds; without AWS access the copy is skipped.
+// Reading production needs its Cloudflare token, which only env-manager prod holds; without storage access the copy is skipped.
 let cloudflare: Values = {};
 try {
-  cloudflare = Object.fromEntries(
-    Object.entries(readEnv("prod")).filter(([key]) => key.startsWith("CLOUDFLARE_")),
-  );
+  cloudflare = envValues("prod", ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
 } catch {}
 const wrangler = (args: string[]) =>
   run(["bunx", "wrangler", ...args], { cwd: SERVER, env: cloudflare });
