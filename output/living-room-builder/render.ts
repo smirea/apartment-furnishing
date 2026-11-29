@@ -173,7 +173,7 @@ function roomOver(door = true) {
 	o.push(text({ x: 70, y: -8 }, 'south glass (lake)', 'mut'));
 	o.push(text({ x: 172, y: -8 }, 'solid', 'mut'));
 	o.push(text({ x: -9, y: 70 }, 'west glass', 'mut', -90));
-	o.push(text({ x: ROOM.w + 9, y: 61 }, 'TV wall 122″', 'mut', 90));
+	o.push(text({ x: ROOM.w + 9, y: 61 }, `TV wall ${ROOM.tvWall.y2}″`, 'mut', 90));
 
 	// scale bar + north
 	o.push(line({ x: 150, y: -16 }, { x: 198, y: -16 }, 'dim'));
@@ -275,7 +275,7 @@ export function renderElevation(layout: Layout, ev: Evaluation) {
 	const t = ev.tv;
 	if (!t) return '';
 	const onEast = t.wall === 'TV wall (east)';
-	const span = onEast ? 122 : Math.max(130, t.w + 30);
+	const span = onEast ? ROOM.tvWall.y2 : Math.max(130, t.w + 30);
 	const W = span + 20,
 		H = 135;
 	const X = (y: number) => 10 + y,
@@ -287,7 +287,7 @@ export function renderElevation(layout: Layout, ev: Evaluation) {
 	o.push(`<line class="wall" x1="${X(0)}" y1="${Z(0)}" x2="${X(span)}" y2="${Z(0)}"/>`);
 	o.push(`<line class="open" x1="${X(0)}" y1="${Z(120)}" x2="${X(span)}" y2="${Z(120)}"/>`);
 	// Viewed from the room: for the east wall, left is north (the hallway end).
-	const along = (p: Vec) => (onEast ? 122 - p.y : p.x - (t.center.x - span / 2));
+	const along = (p: Vec) => (onEast ? ROOM.tvWall.y2 - p.y : p.x - (t.center.x - span / 2));
 	const a = along(t.left),
 		b = along(t.right);
 	const l = Math.min(a, b),
@@ -315,18 +315,18 @@ export function renderElevation(layout: Layout, ev: Evaluation) {
 	o.push(`<text class="mut" x="${X(span) - 14}" y="${Z(ROOM.eyeZ) - 3}">eye 40″</text>`);
 	if (onEast) {
 		const sw = ROOM.switchPlate;
-		o.push(`<rect class="console" x="${X(122 - sw.y) - 1.5}" y="${Z(sw.z2)}" width="3" height="${sw.z2 - sw.z1}"/>`);
-		o.push(`<text class="mut" x="${X(122 - sw.y) + 9}" y="${Z(sw.z2 + 4)}">switch</text>`);
-		o.push(`<circle class="console" cx="${X(122 - ROOM.smoke.y)}" cy="${Z(ROOM.smoke.z)}" r="2.5"/>`);
-		o.push(`<text class="mut" x="${X(122 - ROOM.smoke.y)}" y="${Z(ROOM.smoke.z) - 5}">smoke</text>`);
+		o.push(`<rect class="console" x="${X(ROOM.tvWall.y2 - sw.y) - 1.5}" y="${Z(sw.z2)}" width="3" height="${sw.z2 - sw.z1}"/>`);
+		o.push(`<text class="mut" x="${X(ROOM.tvWall.y2 - sw.y) + 9}" y="${Z(sw.z2 + 4)}">switch</text>`);
+		o.push(`<circle class="console" cx="${X(ROOM.tvWall.y2 - ROOM.smoke.y)}" cy="${Z(ROOM.smoke.z)}" r="2.5"/>`);
+		o.push(`<text class="mut" x="${X(ROOM.tvWall.y2 - ROOM.smoke.y)}" y="${Z(ROOM.smoke.z) - 5}">smoke</text>`);
 		o.push(
-			`<rect class="console" x="${X(122 - ROOM.outlet.y) - 2}" y="${Z(ROOM.outlet.z + 2)}" width="4" height="4"/>`,
+			`<rect class="console" x="${X(ROOM.tvWall.y2 - ROOM.outlet.y) - 2}" y="${Z(ROOM.outlet.z + 2)}" width="4" height="4"/>`,
 		);
-		o.push(`<text class="mut" x="${X(122 - ROOM.outlet.y)}" y="${Z(6)}">outlet</text>`);
+		o.push(`<text class="mut" x="${X(ROOM.tvWall.y2 - ROOM.outlet.y)}" y="${Z(6)}">outlet</text>`);
 		o.push(`<text class="mut" x="${X(4)}" y="${Z(-5)}">N</text><text class="mut" x="${X(118)}" y="${Z(-5)}">S</text>`);
 	}
 	o.push(
-		`<text class="mut" x="${X(span / 2)}" y="${Z(114)}">${onEast ? 'TV wall, seen from the sofa (122″ × 120″)' : 'TV, seen from the sofa'}</text>`,
+		`<text class="mut" x="${X(span / 2)}" y="${Z(114)}">${onEast ? `TV wall, seen from the sofa (${ROOM.tvWall.y2}″ × 120″)` : 'TV, seen from the sofa'}</text>`,
 	);
 	o.push(`</svg>`);
 	return o.join('');

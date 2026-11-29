@@ -16,7 +16,7 @@ The panel on the right edits every dimension: run and return lengths, seat count
 `model.ts` holds the fixed room in inches. x runs east from the west glass and y runs north from the south glass. Tape measurements from the project README come first; the rest is traced from `packages/shared/src/floorplan.ts`.
 
 - The room is 199″ × 204″.
-- The TV wall is the 122″ solid east wall. The light switch, smoke alarm and outlet are on it.
+- The TV wall is the 132″ solid east wall. The light switch, smoke alarm and outlet are on it.
 - The 33″ column stands near the south glass, 3′9″ from the west glass.
 - The balcony door is in the west glass, at y 144–185.
 - The island and the west kitchen counter close off the north side.

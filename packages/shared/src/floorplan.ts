@@ -99,7 +99,7 @@ export const walls: Wall[] = [
       [707, 778],
     ],
   },
-  { line: [583, 641, 583, 925] },
+  { line: [583, 632, 583, 925] },
 
   { line: [180, 495, 180, 905], glass: true, gaps: [[540, 620]] },
   { line: [180, 905, 469, 905], glass: true },
@@ -143,9 +143,9 @@ export const fixtures: Fixture[] = [
   { rect: [700, 600, 840, 605], height: 0.15, y: 5.5, color: 0xd8c8a8 },
   { rect: [650, 300, 705, 380], height: 0.15, y: 5.5, color: 0xd8c8a8 },
   // Living-room TV wall: switch, data jack + outlet, smoke alarm (taped elevation)
-  { rect: [576, 665, 578, 671], height: 0.375, y: 3.75, color: 0xffffff, tvWall: true },
+  { rect: [576, 645, 578, 651], height: 0.375, y: 3.75, color: 0xffffff, tvWall: true },
   { rect: [576, 755, 578, 769], height: 0.375, y: 1.15, color: 0xffffff, tvWall: true },
-  { rect: [575, 701, 578, 712], height: 0.15, y: 8.75, color: 0xf4f4f4, tvWall: true },
+  { rect: [575, 681, 578, 692], height: 0.15, y: 8.75, color: 0xf4f4f4, tvWall: true },
 ];
 
 export const doors: Door[] = [
@@ -168,8 +168,9 @@ export const footprint: Rect = [40, 25, 910, 925];
 
 export const ft = (px: number) => px / PX_PER_FT;
 
-// Living-room face of the TV wall (x) and its run from the office-wall corner to the south pier (y1..y2), in plan px.
-export const tvWallFace = { x: 578, y1: 641, y2: 893 };
+// Living-room face of the TV wall (x) and its run from the landing opening to the south pier (y1..y2), in plan px: the
+// taped 132". The office measures 125" along the same wall, so the north end stands 4" proud of the office's north wall.
+export const tvWallFace = { x: 578, y1: 632, y2: 893 };
 
 // Living-room face of the balcony glass (x) and its run from the balcony door to the south glass (y1..y2), in plan px.
 export const balconyGlassFace = { x: 185, y1: 620, y2: 900 };
@@ -181,7 +182,7 @@ export const bedWallFace = { y: 45, x1: 58, x2: 378 };
 // Tape-measured surfaces a wall texture can cover, in inches: the TV wall from the living room and the column's
 // circumference, both floor to ceiling.
 export const finishAreasIn = {
-  tvWall: { width: 122, height: CEILING_FT * 12 },
+  tvWall: { width: 132, height: CEILING_FT * 12 },
   column: { width: Math.round(Math.PI * 33), height: CEILING_FT * 12 },
 };
 

@@ -36,9 +36,9 @@ The builder's floor plan notes that dimensions are approximate and not to scale.
 
 **Living-room TV wall** (the wall shared with the office), measured, facing it (left = hallway end):
 
-- 10'2" (122") wide from the living room (the same wall measures 10'5" inside the office; the 3D plan uses the office figure for the walls and 122" for the fixtures), 10' (120") floor to ceiling, 9'7" (115") above the 5" baseboard.
+- 11'0" (132") wide from the living room, re-taped 2026-11-29 (the first reading was 10'2"). The same wall measures 10'5" inside the office; the 3D plan keeps the office at that and runs the living-room face 4" past the office's north wall into the landing opening. 10' (120") floor to ceiling, 9'7" (115") above the 5" baseboard.
 - Studs: the finder showed 8–10 cm wide studs with 30 cm between them (about 16" on center if 30 cm is the gap, 12" if it is center to center); the first starts 34 cm (13.4") from one end. Which end is not recorded.
-- Light switch 6.5" from the hallway end, bottom 45" off the floor. Smoke alarm about 28" from the hallway end, 105" up. Data jack + outlet 16" off the floor, about centered (63" from the window end).
+- Light switch 6.5" from the hallway end, bottom 45" off the floor. Smoke alarm about 28" from the hallway end, 105" up. Data jack + outlet 16" off the floor, 63" from the window end (3" south of center).
 
 ## Photos
 

@@ -16,11 +16,11 @@ export const ROOM = {
 	counter: [0, 204, 35, 300] as Rect, // west kitchen counter run, its end is where the 17'0" was taped to
 	southGlassEnd: 146, // south wall is glass x 0..146, solid x 146..199
 	balconyDoor: [144, 185] as [number, number], // on the west glass, swings out onto the balcony
-	tvWall: { x: 199, y1: 0, y2: 122 }, // measured 122" solid face
-	landing: [199, 122, 300, 175] as Rect, // office / guest landing opening off the living room
+	tvWall: { x: 199, y1: 0, y2: 132 }, // measured 132" solid face (re-taped 2026-11-29; first read 122")
+	landing: [199, 132, 300, 175] as Rect, // office / guest landing opening off the living room
 	bathDoor: [180, 215] as [number, number], // bath 2 door on the east side, north of the landing stub
-	switchPlate: { y: 115.5, z1: 45, z2: 49.5 }, // light switch 6.5" from the north end of the TV wall
-	smoke: { y: 94, z: 105 },
+	switchPlate: { y: 125.5, z1: 45, z2: 49.5 }, // light switch 6.5" from the north end of the TV wall
+	smoke: { y: 104, z: 105 },
 	outlet: { y: 63, z: 16 },
 	eyeZ: 40, // seated eye height
 	kitchenEntry: { x: 175, y: 262 }, // kitchen aisle east of the island, on the way in from the entry hall
@@ -30,7 +30,7 @@ export const ROOM = {
 export const MAX_TV_DIAG = 98;
 
 export const MOUNT_WALLS = [
-	{ name: 'TV wall (east)', a: { x: 199, y: 0 }, b: { x: 199, y: 122 }, heading: 270 },
+	{ name: 'TV wall (east)', a: { x: 199, y: 0 }, b: { x: 199, y: ROOM.tvWall.y2 }, heading: 270 },
 	{ name: 'South solid return', a: { x: 146, y: 0 }, b: { x: 199, y: 0 }, heading: 0 },
 ];
 

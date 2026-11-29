@@ -6,7 +6,7 @@ import { planGeometry, TV_DEPTH_IN, tvPose } from "./plan";
 const spots = planGeometry().tvSpots;
 const offWall = (textureIn: number) => (textureIn + 2.5 + TV_DEPTH_IN / 2) / 12;
 
-test('hangs a back-wall TV 2.5" off the wall texture, centered on the measured 122"', () => {
+test('hangs a back-wall TV 2.5" off the wall texture, centered on the measured 132"', () => {
   const pose = tvPose({ ...DEFAULT_TV, placement: "backWall" }, 1 / 12);
   expect(pose.x).toBeCloseTo(spots.backWall.x - offWall(1), 6);
   expect(pose.z).toBe(spots.backWall.z);
