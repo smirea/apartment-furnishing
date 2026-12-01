@@ -69,7 +69,7 @@ cat > "${PLIST}" <<PLIST
 <dict>
 	<key>Label</key><string>${LABEL}</string>
 	<key>ProgramArguments</key>
-	<array><string>$(command -v bun)</string><string>scripts/runner-prod.ts</string></array>
+	<array><string>$(command -v bun)</string><string>run</string><string>runner:prod</string></array>
 	<key>WorkingDirectory</key><string>${CHECKOUT}</string>
 	<key>EnvironmentVariables</key>
 	<dict><key>PATH</key><string>$PATH</string></dict>

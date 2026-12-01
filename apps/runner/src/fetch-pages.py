@@ -4,6 +4,7 @@
 # Run: uv run -p 3.12 --with 'camoufox[geoip]' python -I scripts/fetch-pages.py <url>...
 import json
 import sys
+from urllib.parse import urlparse
 
 from camoufox.sync_api import Camoufox
 
@@ -187,8 +188,13 @@ EXTRACT = r"""async () => {
 }"""
 
 
+def landed_home(url, data):
+    return urlparse(data["url"]).path in ("", "/") and urlparse(url).path not in ("", "/")
+
+
 # Amazon often answers a fresh browser's first visit with a "Continue shopping" interstitial, or with a page that renders
-# everything but the product; the button leads on, and a reload gets the product. A product page always shows a photo.
+# everything but the product. The button lands on Amazon's home page, not the product, but sets the cookie that lets the
+# next visit through. A product page always shows a photo; the home page shows one too (its logo), so it never counts.
 def capture(page, url):
     for _ in range(ATTEMPTS):
         page.goto(url, wait_until="domcontentloaded")
@@ -197,9 +203,10 @@ def capture(page, url):
         if proceed.count():
             proceed.first.click()
             page.wait_for_load_state("domcontentloaded")
+            page.goto(url, wait_until="domcontentloaded")
             page.wait_for_timeout(SETTLE_MS)
         data = page.evaluate(EXTRACT)
-        if data["images"] or data["mainImage"] or data["ogImage"]:
+        if not landed_home(url, data) and (data["images"] or data["mainImage"] or data["ogImage"]):
             return data
         print(f"retrying {url}: the page rendered no product", file=sys.stderr)
     return data
