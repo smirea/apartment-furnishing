@@ -2065,6 +2065,7 @@
                 <button type="button" onclick={() => rotate(-15)}>−15°</button>
                 <button type="button" onclick={() => rotate(15)}>+15°</button>
                 <button type="button" onclick={() => rotate(90)}>↻ 90°</button>
+                <button type="button" onclick={() => rotate(180)}>180°</button>
               </div>
             {/if}
             <label class="row">
@@ -2171,6 +2172,7 @@
               <button type="button" onclick={() => turnCarpet(c, -15)}>−15°</button>
               <button type="button" onclick={() => turnCarpet(c, 15)}>+15°</button>
               <button type="button" onclick={() => turnCarpet(c, 90)}>↻ 90°</button>
+              <button type="button" onclick={() => turnCarpet(c, 180)}>180°</button>
             </div>
             <div class="row">
               <button type="button" class="danger" onclick={() => removeCarpet(c)}
