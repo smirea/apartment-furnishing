@@ -9,6 +9,8 @@
     image?: string | null;
     color?: string | null;
     busy?: boolean;
+    // Not sold with what the other axes have picked; picking it moves them to the closest combination that is.
+    unavailable?: boolean;
   };
   export type ConfigAxis = {
     key: string;
@@ -16,7 +18,11 @@
     choices: ConfigChoice[];
     selected: string;
     pick: (id: string) => void;
+    // Says where an unavailable choice is sold, like "in other colors".
+    elsewhere?: string;
   };
+  // A short list of plain choices reads at a glance as buttons; a long one is a menu.
+  const MAX_CHIPS = 10;
 </script>
 
 <script lang="ts">
@@ -26,29 +32,33 @@
 <div class="config" class:compact>
   {#each axes as axis (axis.key)}
     {@const picked = axis.choices.find((c) => c.id === axis.selected)}
-    {#if axis.choices.some((c) => c.image || c.color)}
+    {@const swatches = axis.choices.some((c) => c.image || c.color)}
+    {@const title = (c: ConfigChoice) =>
+      [c.label, c.detail, c.unavailable && axis.elsewhere].filter(Boolean).join(" · ")}
+    {#if swatches || axis.choices.length <= MAX_CHIPS}
       <div class="axis">
         <span class="label">
           {axis.label}{#if picked}: <strong>{picked.label}</strong>{#if picked.detail}
               <span class="detail">· {picked.detail}</span>{/if}{/if}
         </span>
-        <div class="swatches" role="radiogroup" aria-label={axis.label}>
+        <div class={swatches ? "swatches" : "chips"} role="radiogroup" aria-label={axis.label}>
           {#each axis.choices as choice (choice.id)}
             <button
               type="button"
               role="radio"
               aria-checked={choice.id === axis.selected}
-              aria-label={choice.label}
-              title={[choice.label, choice.detail].filter(Boolean).join(" · ")}
+              aria-label={choice.unavailable ? `${choice.label}, ${axis.elsewhere}` : choice.label}
+              title={title(choice)}
               class:busy={choice.busy}
+              class:unavailable={choice.unavailable}
               style:background={choice.color}
               onclick={() => choice.id !== axis.selected && axis.pick(choice.id)}
             >
-              {#if !choice.color && choice.image}<img
-                  src={choice.image}
-                  alt=""
-                  loading="lazy"
-                />{/if}
+              {#if swatches}{#if !choice.color && choice.image}<img
+                    src={choice.image}
+                    alt=""
+                    loading="lazy"
+                  />{/if}{:else}{choice.label}{/if}
             </button>
           {/each}
         </div>
@@ -66,9 +76,7 @@
           }}
         >
           {#each axis.choices as choice (choice.id)}
-            <option value={choice.id}
-              >{choice.label}{choice.detail ? ` · ${choice.detail}` : ""}</option
-            >
+            <option value={choice.id}>{title(choice)}</option>
           {/each}
         </select>
       </label>
@@ -131,7 +139,25 @@
     cursor: pointer;
   }
 
-  .swatches button[aria-checked="true"] {
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .chips button {
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--app-border);
+    border-radius: 0.35rem;
+    background: var(--app-bg);
+    color: var(--app-text);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .swatches button[aria-checked="true"],
+  .chips button[aria-checked="true"] {
     outline: 2px solid var(--app-accent);
     outline-offset: 1px;
   }
@@ -141,6 +167,16 @@
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+
+  /* Still clickable: a pick switches the other axes to a combination the store sells. */
+  .swatches button.unavailable,
+  .chips button.unavailable {
+    opacity: 0.3;
+  }
+
+  .chips button.unavailable {
+    text-decoration: line-through;
   }
 
   /* A look still being drawn shows its listing photo, dimmed, with a spinner. */
@@ -171,7 +207,8 @@
     gap: 0.45rem;
   }
 
-  .compact .swatches {
+  .compact .swatches,
+  .compact .chips {
     max-width: min(17rem, calc(100vw - 3rem));
   }
 

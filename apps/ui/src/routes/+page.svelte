@@ -1226,20 +1226,37 @@
         value,
         v: closest(axis, value),
       }));
-      // A size of the same picture shows the same photo, so that axis is a menu.
-      const pictured = new Set(looks.map(({ v }) => v.image)).size === looks.length;
+      const withValue = (value: string) => item.variants.filter((v) => valuesOf(v)[axis] === value);
+      const picture = (value: string, v: ItemVariant) => ({
+        image: v.image ?? withValue(value).find((o) => o.image)?.image ?? null,
+        color: v.swatch ?? withValue(value).find((o) => o.swatch)?.swatch ?? null,
+      });
+      // Colors and finishes show as swatches once each has a photo or color; sizes, and a size of the same picture
+      // under its old single name, read as text.
+      const finish =
+        labels.length > 1
+          ? item.variants.every((v) => v.finish?.split(" / ").includes(valuesOf(v)[axis]!))
+          : new Set(looks.map(({ v }) => v.image)).size === looks.length;
+      const pictured =
+        finish &&
+        looks.every(({ value, v }) => {
+          const { image, color } = picture(value, v);
+          return image || color;
+        });
+      const others = labels.filter((_, i) => i !== axis).map((l) => l.toLowerCase());
       return {
         key: `look-${axis}`,
         label,
         selected: mine[axis]!,
         pick: (value) => pick(closest(axis, value).id),
+        elsewhere: `only in another ${others.join(" or ")}`,
         choices: looks.map(({ value, v }) => ({
           id: value,
           label: value,
           detail: formatPrice(v.price, item.currency),
-          image: pictured ? v.image : null,
-          color: pictured ? v.swatch : null,
+          ...(pictured ? picture(value, v) : {}),
           busy: building(item.lookJobs[v.id]),
+          unavailable: valuesOf(v).some((x, i) => i !== axis && x !== mine[i]),
         })),
       };
     });
