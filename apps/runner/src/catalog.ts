@@ -449,7 +449,11 @@ ${variationLines(page!.variations)}`,
   const current = await catalog.read(item.id);
   const updated = { ...current, variantLabel: looks.label, variants, variant: looks.current.id };
   await catalog.put(updated);
-  await queueModels(updated);
+  // Only the item's own build reads which sizes just scale it, so a listing with several sizes rebuilds it first, and
+  // that build queues the looks.
+  if (updated.model && new Set(variants.map((v) => v.shape)).size > 1)
+    await db.jobs.enqueue("buildModel", item.id);
+  else await queueModels(updated);
   return variants.length;
 }
 

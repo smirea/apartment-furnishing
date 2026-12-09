@@ -1,6 +1,6 @@
 // Usage: bun scripts/add-looks.ts [--dry] [item ids...]
 // Gives furniture imported before looks existed every size, color, fabric and finish its listing sells, and queues each
-// look's model. With no ids it checks every item that has no looks yet. `--dry` only prints what each listing sells.
+// look's model, after a rebuild of the item's own when the listing sells several sizes. With no ids it checks every item that has no looks yet. `--dry` only prints what each listing sells.
 // It writes to SERVER_URL, so `bun run dev` must be up, or run it with prod's env to update production; the runner
 // there builds the looks' models.
 import { addLooks } from "../apps/runner/src/catalog";
