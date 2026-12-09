@@ -6,7 +6,7 @@ import { dropPicks, hide, listLayouts, usedElsewhere, type ProductKind } from ".
 
 // `looks` says whether the table lists each look's link in a `variants` column.
 const PRODUCTS = {
-  item: { table: "catalog_items", builds: ["buildModel", "buildVariants"], looks: true },
+  item: { table: "catalog_items", builds: ["buildModel"], looks: true },
   texture: { table: "wall_textures", builds: ["buildTexture"], looks: false },
   carpet: { table: "carpets", builds: ["buildCarpet"], looks: true },
   tv: { table: "tv_models", builds: [], looks: false },
@@ -58,7 +58,7 @@ async function deleteProduct(kind: ProductKind, id: string) {
   await db.sql([
     ...(kind === "item" ? [statement("DELETE FROM placements WHERE itemId = ?1", id)] : []),
     ...(kind === "carpet" ? [statement("DELETE FROM layout_carpets WHERE carpetId = ?1", id)] : []),
-    // A carpet's builds each draw one of its looks, `<id>/<look>`.
+    // An item's and a carpet's builds each make one of its looks, `<id>/<look>`.
     ...builds.map((build) =>
       statement(
         "DELETE FROM jobs WHERE kind = ?1 AND (target = ?2 OR target LIKE ?2 || '/%')",

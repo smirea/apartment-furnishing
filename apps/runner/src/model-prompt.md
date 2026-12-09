@@ -1,13 +1,15 @@
-Build a 3D model of the product in the attached photos, for previewing furniture in an apartment floor plan.
+Build a 3D model of the product in the photos below, for previewing furniture in an apartment floor plan.
 
 Product: {{name}}
 Category: {{category}}
 Size on record: {{size}}
 Description: {{summary}}
 
-Photos, attached in this order and saved in the current directory:
+Photos, saved in the current directory in this order. Look at each one with your file-reading tool, which shows images:
 
 {{photos}}
+
+{{shapes}}
 
 The first photo is the main listing photo and shows the color being bought. The rest come from the listing's gallery: other angles, close-ups, dimension diagrams, and sometimes other colorways. Use them for geometry, but take colors from the first photo.
 
@@ -27,15 +29,19 @@ Work out:
 
 Write `dimensions.json`:
 
-    {"width": 112, "height": 36, "depth": 68, "note": "Width and depth from the gallery's dimension diagram; the spec table's 21 in depth is the seat depth. Height from the spec table."}
+    {"width": 112, "height": 36, "depth": 68, "note": "Width and depth from the gallery's dimension diagram; the spec table's 21 in depth is the seat depth. Height from the spec table.", "swatch": "#6b7a5e"}
 
-Its width, height and depth are the overall bounding box you will model. The note is one or two plain sentences naming where each value came from (diagram, spec table, or estimate) and any listed value you rejected and why. When the size on record is already right, say so.
+Its width, height and depth are the overall bounding box you will model. The note is one or two plain sentences naming where each value came from (diagram, spec table, or estimate) and any listed value you rejected and why. When the size on record is already right, say so. The swatch is the product's main color in the first photo as #rrggbb, the one a person would pick from a swatch card.
+
+`shapes` gives each of the other sizes or configurations listed above, by its exact name, its overall width, height and depth in inches, and whether it is this same product only scaled (`"scaled": true`): the same parts in the same arrangement, with proportions within about 10% of this one's, so stretching this model to its size looks right. A size whose proportions change more (a print cropped to another aspect ratio), or a configuration that changes parts (seat, drawer or panel count, facing side, a different set), is `"scaled": false` and gets a model of its own. Read the sizes off the size chart or dimension diagram where the gallery has one, else from the name, and keep any depth the chart doesn't give the same as this one's:
+
+    "shapes": {"24\"x12\"": {"width": 24, "height": 12, "depth": 1.5, "scaled": true}, "Left Facing": {"width": 112, "height": 36, "depth": 68, "scaled": false}}
 
 ## 2. Build it
 
 Write `build.py` in the current directory that builds the model with trimesh and exports `model.glb` here. Run it with:
 
-    uv run -p 3.12 --with trimesh --with numpy --with scipy --with matplotlib python build.py
+    uv run -p 3.12 --with trimesh --with numpy --with scipy --with pillow --with matplotlib python build.py
 
 Requirements:
 
@@ -45,6 +51,7 @@ Requirements:
 - Match the layout and proportions from step 1. Getting the footprint and the arrangement of parts right matters more than surface detail.
 - Recognizable shape: compose many parts (cylinders, capsules, spheres, revolved profiles, extruded polygons, rounded boxes) for the silhouette, curves, cushions, legs, bases, frames and seams. Avoid a plain box unless the product is one.
 - Upholstered parts are thick padded volumes with rounded edges, as thick as the photos show: a back is a cushioned shell, not a flat board, and arms are padded rolls or wings that join the back and seat without gaps, not discs or plates. Cross-check each part's thickness on the side photos. Build a cushion, arm or back as the convex hull of spheres placed along its outline (`trimesh.convex.convex_hull` of their vertices), which gives a solid padded shape with soft edges; a bent or curved part is several such hulls chained together.
+- Flat printed or painted artwork (a canvas print, poster, framed picture, wall decal) shows the picture itself: crop the artwork from the photo that shows it most squarely, straighten it if the photo shows it at an angle (Pillow's perspective transform), and put it on the front face as a texture (`PBRMaterial` with `baseColorTexture`, UVs spanning the face), instead of rebuilding the picture from colored patches. The frame, canvas edges and any mat stay plain materials. A multi-panel set gets each panel's part of the picture.
 - A printed or pieced pattern (patchwork, stripes, plaid blocks) is made of patches that follow the surface they sit on, each its own material, flush with it and inside its outline. Nothing sticks out of or floats off the upholstery.
 - Model the product in its normal resting state: recliners closed, drawers shut, extensions folded.
 - Each part gets a PBR material (`trimesh.visual.material.PBRMaterial`) with the base color, roughness and metalness seen in the first photo. Fabric is rough, metal is shiny, and screens are dark and glossy.

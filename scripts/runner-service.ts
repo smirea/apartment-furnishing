@@ -1,26 +1,29 @@
-// Runs the production job runner on the Mac mini (`ssh mini`) as a LaunchAgent, so imports and builds pasted on
-// apartment.stf.lol or in the AR app run whether or not the laptop is awake. Run it from any machine that can `ssh mini`:
+// Runs the production job runner on devbox as a LaunchAgent, so imports and builds pasted on apartment.stf.lol or in the
+// AR app run whether or not the laptop is awake. Run it on devbox, or from any machine that can `ssh devbox`:
 //
 //   bun scripts/runner-service.ts setup      installs what the jobs need, checks out master and (re)starts the agent;
 //                                            rerun it to ship runner changes
 //   bun scripts/runner-service.ts teardown   stops and removes the agent and its checkout
 //   bun scripts/runner-service.ts status     the agent's state and the end of its log
 import { spawnSync } from "node:child_process";
+import { hostname } from "node:os";
 
-const HOST = "mini";
+const HOST = "devbox";
 const LABEL = "lol.stf.apartment-runner";
 const REPO = "git@github.com:smirea/apartment-furnishing.git";
 // A checkout of its own on master, so the runner never picks up a branch someone is working on.
 const CHECKOUT = "$HOME/code/apartment-furnishing";
 const PLIST = `$HOME/Library/LaunchAgents/${LABEL}.plist`;
 const LOG = "$HOME/Library/Logs/apartment-runner.log";
-// launchd gives the agent only this PATH. codex is a node script, and the import and build jobs shell out to uv,
-// pdftotext and Apple's USD tools.
-const PATH = "$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+// launchd gives the agent only this PATH. codex is a node script, grok installs under ~/.grok/bin, and the import and
+// build jobs shell out to uv, pdftotext and Apple's USD tools.
+const PATH =
+  "$HOME/.bun/bin:$HOME/.grok/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 const TOOLS = [
   "bun",
   "node",
   "codex",
+  "grok",
   "uv",
   "pdftotext",
   "usdextract",
@@ -47,6 +50,7 @@ launchctl print "$domain" >/dev/null 2>&1 || fail "nobody is logged in to ${HOST
 command -v pdftotext >/dev/null || brew install poppler
 for bin in ${TOOLS.join(" ")}; do command -v "$bin" >/dev/null || fail "$bin is not on the agent's PATH ($PATH)"; done
 codex login status >/dev/null 2>&1 || fail "codex is signed out on ${HOST}: ssh ${HOST}, then run codex login --device-auth"
+grok whoami >/dev/null 2>&1 || fail "grok is signed out on ${HOST}: ssh ${HOST}, then run grok login"
 
 if [ -d "${CHECKOUT}/.git" ]; then
 	git -C "${CHECKOUT}" fetch -q origin master
@@ -108,10 +112,12 @@ if [ -e "${LOG}" ]; then tail -n 15 "${LOG}"; fi
 `;
 
 function remote(script: string) {
-  // The mini's ssh config entry opens an interactive login shell, which a script piped to bash can't use.
+  // On the host itself the script runs right there. A host's ssh config entry may open an interactive login shell,
+  // which a script piped to bash can't use.
+  const local = hostname().split(".")[0] === HOST;
   const result = spawnSync(
-    "ssh",
-    ["-o", "RemoteCommand=none", "-o", "RequestTTY=no", HOST, "bash", "-s"],
+    local ? "bash" : "ssh",
+    local ? ["-s"] : ["-o", "RemoteCommand=none", "-o", "RequestTTY=no", HOST, "bash", "-s"],
     {
       input: script,
       stdio: ["pipe", "inherit", "inherit"],

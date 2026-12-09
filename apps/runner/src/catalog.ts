@@ -1,7 +1,17 @@
 // Product import pipeline behind the importItem job (POST /api/catalog/import) and scripts/import-item.ts.
 // Captures each page with a headless Camoufox browser, has Codex read it into
-// structured product info, uploads the photos and any 3D model, and saves the item to the catalog table.
-import { MOUNTS, type CatalogItem, type ItemVariant, type Mount } from "@repo/shared/items";
+// structured product info, uploads the photos and any 3D model, and saves the item to the catalog table. The models
+// themselves build in their own jobs (generate-model.ts), queued here so an import the Worker stopped waiting on still
+// gets one.
+import {
+  looksToBuild,
+  lookTarget,
+  MOUNTS,
+  type CatalogItem,
+  type ItemVariant,
+  type Mount,
+} from "@repo/shared/items";
+import { createHash } from "node:crypto";
 import { productKey } from "@repo/shared/layouts";
 import { join } from "node:path";
 import { codexStructured } from "./codex";
@@ -291,6 +301,16 @@ export async function download(url: string) {
 
 const extension = (url: string) => url.match(/\.(png|webp|jpe?g)/i)?.[1] ?? "jpg";
 
+// A look's photo is stored under its content hash, so the sizes of a painting that share one photo store it once and
+// read as the same photo when their builds look for a model to share.
+export async function storeLookPhoto(id: string, url: string) {
+  const bytes = await download(url);
+  const hash = createHash("sha256").update(new Uint8Array(bytes)).digest("hex").slice(0, 16);
+  const path = `${id}/looks/${hash}.${extension(url)}`;
+  await assets.put(path, bytes);
+  return `/api/assets/${path}`;
+}
+
 // Main photo as image.<ext> plus the listing gallery, under <id>/ in the bucket. Returns the main photo's asset URL,
 // versioned because a reimport overwrites the file and the iOS app keeps every asset URL on disk for good.
 export async function downloadPhotos(
@@ -360,11 +380,9 @@ export async function importProducts(
       ({ dimensions: product.dimensions, dimensionsNote: product.dimensionsNote } = existing);
     }
 
-    // Recolored looks stay good while the model they were made from does.
+    // Built looks stay good while the model they were made from does.
     const kept = model && model === existing?.model ? existing.variants : [];
-    const variants = looks
-      ? await lookVariants(id, looks, page, image, product.price, kept, log)
-      : [];
+    const variants = looks ? await lookVariants(id, looks, page, image, product.price, kept) : [];
 
     const item: CatalogItem = {
       id,
@@ -383,9 +401,7 @@ export async function importProducts(
     log(
       `  saved ${id}: ${product.price ?? "?"} ${product.currency}, dims ${JSON.stringify(product.dimensions)}, ${page.images.length} photo(s), model ${model ? "yes" : "no"}, ${variants.length} look(s)`,
     );
-    // Without a model the Worker queues one, whose build recolors the looks after.
-    if (model && variants.some((v) => !recolored(item, v)))
-      await db.jobs.enqueue("buildVariants", id);
+    await queueModels(item);
     imported.push(item);
   }
   // The group is only a list heading: a failed call leaves the items under "Other" and the next run retries them.
@@ -393,6 +409,13 @@ export async function importProducts(
     log(`grouping failed, new items stay ungrouped: ${error}`),
   );
   return Promise.all(imported.map((item) => catalog.read(item.id)));
+}
+
+// Without a model, its build comes first and queues the looks' after it.
+export async function queueModels(item: CatalogItem) {
+  if (!item.model) return void (await db.jobs.enqueue("buildModel", item.id));
+  for (const look of looksToBuild(item))
+    await db.jobs.enqueue("buildModel", lookTarget(item.id, look.id));
 }
 
 // Gives items imported before looks existed every look their listing sells, without reimporting them: a reimport would
@@ -422,18 +445,16 @@ ${variationLines(page!.variations)}`,
     `${item.id}: ${variationLines(page!.variations).replace(/\n/g, "; ")} → ${looks ? `${looks.looks.length} ${looks.label} looks, the model's ${looks.current.name}` : "one look"}`,
   );
   if (!looks || dry) return looks?.looks.length ?? 0;
-  const variants = await lookVariants(item.id, looks, page!, item.image, item.price, [], log);
+  const variants = await lookVariants(item.id, looks, page!, item.image, item.price, []);
   const current = await catalog.read(item.id);
-  await catalog.put({ ...current, variantLabel: looks.label, variants, variant: looks.current.id });
-  if (current.model) await db.jobs.enqueue("buildVariants", item.id);
+  const updated = { ...current, variantLabel: looks.label, variants, variant: looks.current.id };
+  await catalog.put(updated);
+  await queueModels(updated);
   return variants.length;
 }
 
-export const recolored = (item: Pick<CatalogItem, "variant">, look: ItemVariant) =>
-  look.swatch !== null && (look.id === item.variant || look.model !== null);
-
-// Each look's photo, from its own page where the store shows a look's photos only there. Prices are the swatches'
-// where a captured page showed them.
+// Photos the listing shows with each combination; a look whose photo is only on its own page gets it when its build
+// captures that page, so an import with dozens of sizes and colors doesn't capture dozens of pages first.
 async function lookVariants(
   id: string,
   { current, looks }: NonNullable<ReturnType<typeof listedLooks>>,
@@ -441,42 +462,30 @@ async function lookVariants(
   image: string | null,
   price: number | null,
   kept: ItemVariant[],
-  log: (line: string) => void,
 ): Promise<ItemVariant[]> {
-  const prices = new Map(page.variations!.combos.map((c) => [c.url, c.price]));
-  const photos = new Map(looks.map((look) => [look, look.combo.image ?? null]));
-  const capture = page.variations!.perLook
-    ? looks.filter((look) => look !== current && !photos.get(look))
-    : [];
-  if (capture.length) {
-    log(`  capturing ${capture.length} more page(s) for the photos of ${looks.length} looks…`);
-    const pages = await fetchPages(capture.map((look) => look.combo.url));
-    pages.forEach((other, i) => {
-      photos.set(capture[i]!, other.images[0] ?? other.mainImage ?? other.ogImage);
-      for (const c of other.variations?.combos ?? [])
-        if (c.price !== null) prices.set(c.url, c.price);
-    });
-  }
-  const variants: ItemVariant[] = [];
-  for (const look of looks) {
-    const photo = photos.get(look);
-    const old = kept.find((v) => v.id === look.id);
-    variants.push({
-      id: look.id,
-      name: look.name,
-      url: look.combo.url,
-      price: look === current ? price : (prices.get(look.combo.url) ?? null),
-      image:
-        look === current
-          ? image
-          : photo
-            ? await downloadPhotos(`${id}/variants/${look.id}`, photo, [])
-            : null,
-      swatch: old?.swatch ?? null,
-      model: old?.model ?? null,
-    });
-  }
-  return variants;
+  return Promise.all(
+    looks.map(async (look): Promise<ItemVariant> => {
+      const old = kept.find((v) => v.id === look.id);
+      const photo = look.combo.image;
+      return {
+        id: look.id,
+        name: look.name,
+        url: look.combo.url,
+        price: look === current ? price : look.combo.price,
+        image:
+          look === current
+            ? image
+            : (old?.image ?? (photo ? await storeLookPhoto(id, photo) : null)),
+        swatch: old?.swatch ?? null,
+        model: old?.model ?? null,
+        values: look.values,
+        shape: look.shape,
+        finish: look.finish,
+        ...(old?.scaled !== undefined && { scaled: old.scaled }),
+        dimensions: old?.dimensions ?? null,
+      };
+    }),
+  );
 }
 
 let groupingQueue = Promise.resolve();

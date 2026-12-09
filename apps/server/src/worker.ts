@@ -10,6 +10,8 @@ import type { Statement } from "@repo/shared/db";
 import {
   isMount,
   isTvPlacement,
+  looksToBuild,
+  lookTarget,
   remount,
   TV_PLACEMENTS,
   type CatalogEntry,
@@ -150,10 +152,9 @@ const api = router({
   },
   "/api/catalog": {
     GET: async (request) => {
-      const [items, jobs, variantJobs, importing, hidden] = await Promise.all([
+      const [items, jobs, importing, hidden] = await Promise.all([
         catalog.all(),
         db.jobs.states("buildModel"),
-        db.jobs.states("buildVariants"),
         db.jobs.active("importItem"),
         hiddenIn(await layoutOf(request), "item"),
       ]);
@@ -163,7 +164,12 @@ const api = router({
           .map((item): CatalogEntry => ({
             ...item,
             modelJob: jobs.get(item.id) ?? null,
-            variantsJob: variantJobs.get(item.id) ?? null,
+            lookJobs: Object.fromEntries(
+              item.variants.flatMap((v) => {
+                const job = jobs.get(lookTarget(item.id, v.id));
+                return job ? [[v.id, job]] : [];
+              }),
+            ),
             grouping: !item.group && importing,
           })),
       );
@@ -177,17 +183,18 @@ const api = router({
       return Response.json({ ok: true });
     },
   },
-  // Recolors the model for every look again, say after a failed build.
+  // Builds every look still without a model, say after failed builds.
   "/api/catalog/:id/variants": {
     POST: async (request) => {
       const item = await catalog.get(request.params.id!);
       if (!item) return Response.json({ error: "Unknown item" }, { status: 404 });
       if (item.variants.length < 2 || !item.model)
         return Response.json(
-          { error: `${item.name} has no looks to recolor a model for` },
+          { error: `${item.name} has no looks to build a model for` },
           { status: 400 },
         );
-      await startBuild("buildVariants", item.id);
+      for (const look of looksToBuild(item))
+        await startBuild("buildModel", lookTarget(item.id, look.id));
       return Response.json({ ok: true });
     },
   },

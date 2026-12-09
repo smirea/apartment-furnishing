@@ -13,7 +13,13 @@ import {
   type FixtureSpec,
   type WallSpot,
 } from "@repo/shared/fixtures";
-import { tvDiagonal, type CatalogItem, type Job, type TvSettings } from "@repo/shared/items";
+import {
+  lookNoun,
+  tvDiagonal,
+  type CatalogItem,
+  type Job,
+  type TvSettings,
+} from "@repo/shared/items";
 import { db } from "./db";
 import { runImport, startBuild } from "./jobs";
 import { curtainsOf, hiddenIn, picksOf, tvOf, unhide, type ProductKind } from "./layouts";
@@ -261,7 +267,7 @@ const readCurtains = async (layout: string) => ({
 });
 
 // Curtains are drawn from their look's color rather than a model, so a listing is ready as soon as it is imported. The
-// model is still built, since recoloring it is what reads each look's swatch color.
+// models are still built, since building each look's is what reads its swatch color.
 function curtainSource(key: FixtureKey, category: string): Source {
   return {
     kind: "item",
@@ -278,7 +284,7 @@ function curtainSource(key: FixtureKey, category: string): Source {
             money(item.price, item.currency),
             item.brand,
             item.variants.length > 1 &&
-              `${item.variants.length} ${item.variantLabel.toLowerCase()}s`,
+              `${item.variants.length} ${lookNoun(item.variantLabel).toLowerCase()}s`,
           ),
           warning: null,
           group: null,

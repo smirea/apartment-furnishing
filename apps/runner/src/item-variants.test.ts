@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Variations } from "./catalog";
-import { listedLooks } from "./item-variants";
+import { listedLooks, MAX_LOOKS } from "./item-variants";
 
 const listing = (combos: [color: string, size: string][], current: string): Variations => ({
   dimensions: ["Color", "Size"],
@@ -13,7 +13,7 @@ const listing = (combos: [color: string, size: string][], current: string): Vari
   perLook: true,
 });
 
-test("one look per color, each in the size the page shows where the color comes in it", () => {
+test("every color and size is a look, the page's own first and then the ones closest to it", () => {
   const looks = listedLooks(
     listing(
       [
@@ -27,40 +27,30 @@ test("one look per color, each in the size the page shows where the color comes 
     ),
     [0],
   )!;
-  expect(looks.looks.map((l) => [l.id, l.combo.url])).toEqual([
-    ["black", "Black-120"],
-    ["navy", "Navy-84"],
-    ["olive-green", "Olive Green-120"],
+  expect(looks.looks.map((l) => [l.id, l.combo.url, l.shape])).toEqual([
+    ["olive-green-120", "Olive Green-120", "120"],
+    ["black-120", "Black-120", "120"],
+    ["olive-green-84", "Olive Green-84", "84"],
+    ["black-84", "Black-84", "84"],
+    ["navy-84", "Navy-84", "84"],
   ]);
-  expect(looks.current.id).toBe("olive-green");
-  expect(looks.label).toBe("Color");
+  expect(looks.current.id).toBe("olive-green-120");
+  expect(looks.label).toBe("Color / Size");
 });
 
-test("a listing with one color, or no dimension that only recolors it, sells one look", () => {
-  expect(
-    listedLooks(
-      listing(
-        [
-          ["Olive", "84"],
-          ["Olive", "120"],
-        ],
-        "Olive-84",
-      ),
-      [0],
-    ),
-  ).toBeNull();
-  expect(
-    listedLooks(
-      listing(
-        [
-          ["Olive", "84"],
-          ["Black", "84"],
-        ],
-        "Olive-84",
-      ),
-      [],
-    ),
-  ).toBeNull();
+test("a listing that sells one combination sells one look", () => {
+  expect(listedLooks(listing([["Olive", "84"]], "Olive-84"), [0])).toBeNull();
+});
+
+test("a listing with hundreds of combinations keeps the page's own and the closest ones", () => {
+  const combos = Array.from(
+    { length: 30 },
+    (_, c) => Array.from({ length: 10 }, (_, s) => [`c${c}`, `s${s}`]) as [string, string][],
+  ).flat();
+  const looks = listedLooks(listing(combos, "c7-s3"), [0])!;
+  expect(looks.looks).toHaveLength(MAX_LOOKS);
+  expect(looks.current.combo.url).toBe("c7-s3");
+  expect(looks.looks.filter((l) => l.combo.values[0] === "c7")).toHaveLength(10);
 });
 
 test("names that slug the same get their own ids", () => {
@@ -74,5 +64,5 @@ test("names that slug the same get their own ids", () => {
     ),
     [0],
   )!;
-  expect(looks.looks.map((l) => l.id)).toEqual(["grey", "grey-2"]);
+  expect(looks.looks.map((l) => l.id)).toEqual(["grey-84", "grey-84-2"]);
 });

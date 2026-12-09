@@ -1,14 +1,13 @@
-// The Mac's half of the app: claims the jobs the Worker queues (imports, Codex builds) and runs them with the tools a
-// Worker can't. Production's runs on the Mac mini (scripts/runner-service.ts). Start with `bun run runner` against the local server or `bun run runner:prod` against production.
+// The Mac's half of the app: claims the jobs the Worker queues (imports, Grok and Codex builds) and runs them with the
+// tools a Worker can't. Production's runs on devbox (scripts/runner-service.ts). Start with `bun run runner` against the local server or `bun run runner:prod` against production.
 import { statement, type JobKind, type QueuedJob } from "@repo/shared/db";
 import env from "@repo/shared/env";
 import { generateCarpetTexture, importCarpet } from "./carpets";
 import { groupFurniture, importProducts } from "./catalog";
-import { generateModel } from "./generate-model";
+import { generateLook, generateModel } from "./generate-model";
 import { db } from "./remote";
 import { generateTexture, importTexture } from "./textures";
 import { importTv } from "./tvs";
-import { buildVariants } from "./variants";
 
 const POLL_MS = 10_000;
 // An import the Worker gave up waiting on leaves its finished row behind.
@@ -24,22 +23,26 @@ const RUN: Record<JobKind, (job: QueuedJob) => Promise<string | null>> = {
   importTexture: async (job) => (await importTexture(job.target, log)).id,
   importCarpet: async (job) => (await importCarpet(job.target, log)).id,
   importTv: async (job) => (await importTv(job.target)).id,
-  buildModel: async (job) => (await generateModel(await db.catalog.read(job.target), log), null),
+  // The item's own model, or one look's (`<id>/<look>`) adapted from it.
+  buildModel: async (job) => (
+    job.target.includes("/")
+      ? await generateLook(job.target, log)
+      : await generateModel(await db.catalog.read(job.target), log),
+    null
+  ),
   buildTexture: async (job) => (
     await generateTexture(await db.textures.read(job.target), log),
     null
   ),
   buildCarpet: async (job) => (await generateCarpetTexture(job.target), null),
-  buildVariants: async (job) => (await buildVariants(job.target, log), null),
 };
 
-// Each Codex build is a long session and a store import can queue dozens, so each kind gets a few slots.
+// Each Grok or Codex build is a long session and a store import can queue dozens, so each kind gets a few slots.
 const POOLS: { kinds: JobKind[]; size: number; running: number }[] = [
   { kinds: ["importItem", "importTexture", "importCarpet", "importTv"], size: 2, running: 0 },
   { kinds: ["buildModel"], size: 3, running: 0 },
   { kinds: ["buildTexture"], size: 3, running: 0 },
   { kinds: ["buildCarpet"], size: 3, running: 0 },
-  { kinds: ["buildVariants"], size: 2, running: 0 },
 ];
 
 async function run(pool: (typeof POOLS)[number], job: QueuedJob) {

@@ -22,6 +22,7 @@
   } from "@repo/shared/carpets";
   import {
     itemVariant,
+    lookNoun,
     MOUNTS,
     panelsNeeded,
     TV_PLACEMENTS,
@@ -34,6 +35,7 @@
     type CatalogItem,
     type FinishSurface,
     type ItemVariant,
+    placedModel,
     type Job,
     type Mount,
     type Placement,
@@ -116,7 +118,10 @@
     placeholderData: keepPreviousData,
     refetchInterval: (query) =>
       query.state.data?.some(
-        (item) => building(item.modelJob) || building(item.variantsJob) || item.grouping,
+        (item) =>
+          building(item.modelJob) ||
+          Object.values(item.lookJobs).some(building) ||
+          item.grouping,
       )
         ? 3000
         : false,
@@ -302,22 +307,8 @@
   );
   const curtainAxes = $derived.by((): ConfigAxis[] => {
     const item = curtainItem;
-    if (!item || item.variants.length < 2 || !curtainLook) return [];
-    return [
-      {
-        key: "look",
-        label: item.variantLabel,
-        selected: curtainLook.id,
-        pick: (look) => curtainsMutation.mutate({ look }),
-        choices: item.variants.map((v) => ({
-          id: v.id,
-          label: v.name,
-          detail: formatPrice(v.price, item.currency),
-          image: v.image,
-          color: v.swatch,
-        })),
-      },
-    ];
+    if (!item || !curtainLook) return [];
+    return lookAxes(item, curtainLook, (look) => curtainsMutation.mutate({ look }));
   });
 
   const ideasQuery = createQuery(() => ({
@@ -366,7 +357,7 @@
       [
         money(item),
         item.brand,
-        item.variants.length > 1 ? plural(item.variants.length, item.variantLabel) : null,
+        item.variants.length > 1 ? plural(item.variants.length, lookNoun(item.variantLabel)) : null,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -1192,7 +1183,7 @@
     mutationFn: (id: string) => api(`/api/catalog/${id}/model`, { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["catalog"] }),
   }));
-  const recolorMutation = createMutation(() => ({
+  const buildLooksMutation = createMutation(() => ({
     mutationFn: (id: string) => api(`/api/catalog/${id}/variants`, { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["catalog"] }),
   }));
@@ -1202,28 +1193,56 @@
     item.variants.find((v) => productKey(v.url) === productKey(url))?.id ?? null;
   const lookOf = (item: CatalogItem, placement: Placement | null) =>
     itemVariant(item, placement?.variant ?? item.variant);
-  // A look whose model isn't recolored yet shows the listing's colors, so its swatch spins while the build runs.
-  const recolored = (item: CatalogItem, look: ItemVariant) =>
-    look.swatch !== null && (look.id === item.variant || look.model !== null);
   function itemAxes(item: CatalogEntry, placement: Placement): ConfigAxis[] {
     const look = lookOf(item, placement);
-    if (item.variants.length < 2 || !look) return [];
-    return [
-      {
-        key: "look",
-        label: item.variantLabel,
-        selected: look.id,
-        pick: (id) => patchPlacement(placement.key, { variant: id }),
-        choices: item.variants.map((v) => ({
-          id: v.id,
-          label: v.name,
+    if (!look) return [];
+    return lookAxes(item, look, (id) => patchPlacement(placement.key, { variant: id }));
+  }
+  // One axis per part of the label (Size, Color); looks imported before sizes were looks have only their name. `pick`
+  // gets the id of the look the choice selects.
+  function lookAxes(
+    item: CatalogEntry,
+    look: ItemVariant,
+    pick: (id: string) => void,
+  ): ConfigAxis[] {
+    if (item.variants.length < 2) return [];
+    const parts = item.variantLabel.split(" / ");
+    const labels = item.variants.every((v) => v.values?.length === parts.length)
+      ? parts
+      : [item.variantLabel];
+    const valuesOf = (v: ItemVariant) => (labels.length === 1 ? [v.name] : v.values!);
+    const mine = valuesOf(look);
+    // Picking a size keeps the color where the listing sells that combination, and the other way round.
+    const closest = (axis: number, value: string) =>
+      item.variants
+        .filter((v) => valuesOf(v)[axis] === value)
+        .toSorted(
+          (a, b) =>
+            valuesOf(b).filter((x, i) => x === mine[i]).length -
+            valuesOf(a).filter((x, i) => x === mine[i]).length,
+        )[0]!;
+    return labels.map((label, axis) => {
+      const looks = [...new Set(item.variants.map((v) => valuesOf(v)[axis]!))].map((value) => ({
+        value,
+        v: closest(axis, value),
+      }));
+      // A size of the same picture shows the same photo, so that axis is a menu.
+      const pictured = new Set(looks.map(({ v }) => v.image)).size === looks.length;
+      return {
+        key: `look-${axis}`,
+        label,
+        selected: mine[axis]!,
+        pick: (value) => pick(closest(axis, value).id),
+        choices: looks.map(({ value, v }) => ({
+          id: value,
+          label: value,
           detail: formatPrice(v.price, item.currency),
-          image: v.image,
-          color: v.swatch,
-          busy: building(item.variantsJob) && !recolored(item, v),
+          image: pictured ? v.image : null,
+          color: pictured ? v.swatch : null,
+          busy: building(item.lookJobs[v.id]),
         })),
-      },
-    ];
+      };
+    });
   }
 
   const sections = $derived<Section[]>([
@@ -1958,7 +1977,9 @@
         {@const look = lookOf(item, placement)}
         {@const price = look ? formatPrice(look.price, item.currency) : money(item)}
         {@const image = look?.image ?? item.image}
-        {@const recoloring = item.variantsJob}
+        {@const lookJobs = Object.values(item.lookJobs)}
+        {@const lookFailures = lookJobs.filter((job) => job.state === "failed")}
+        {@const dims = placedModel(item, look?.id ?? null).dimensions}
         {#if image}<img src={image} alt={item.name} />{/if}
         <h2>{item.name}</h2>
         <p class="meta">
@@ -1966,14 +1987,12 @@
           {#if item.brand}<span>{item.brand}</span>{/if}
           {#if fixture}<span>{mountLabel[item.mount]}</span>{/if}
           {#if item.variants.length > 1 && !placement}<span
-              >{plural(item.variants.length, item.variantLabel)}</span
+              >{plural(item.variants.length, lookNoun(item.variantLabel))}</span
             >{/if}
         </p>
-        {#if item.dimensions}
+        {#if dims}
           <p class="dims">
-            {inches(item.dimensions.width)} W × {inches(item.dimensions.height)} H × {inches(
-              item.dimensions.depth,
-            )} D{#if item.weightLb}
+            {inches(dims.width)} W × {inches(dims.height)} H × {inches(dims.depth)} D{#if item.weightLb}
               · {item.weightLb} lb{/if}
           </p>
         {/if}
@@ -2074,13 +2093,16 @@
         </p>
         {#if item.variants.length > 1 && item.model}
           <p class="model-status">
-            {#if building(recoloring)}
+            {#if lookJobs.some(building)}
               <span class="status busy"
-                >Coloring {plural(item.variants.length, item.variantLabel)} · 1–3 min</span
+                >Building {plural(lookJobs.filter(building).length, "look")} · 2–5 min each</span
               >
-            {:else if recoloring?.state === "failed"}
-              <span class="error">Coloring the looks failed: {recoloring.error}</span>
-              <button type="button" onclick={() => recolorMutation.mutate(item.id)}>Retry</button>
+            {/if}
+            {#if lookFailures[0]?.state === "failed"}
+              <span class="error"
+                >{plural(lookFailures.length, "look")} failed: {lookFailures[0].error}</span
+              >
+              <button type="button" onclick={() => buildLooksMutation.mutate(item.id)}>Retry</button>
             {/if}
           </p>
         {/if}

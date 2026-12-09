@@ -23,7 +23,7 @@ export type CatalogItem = {
   // against the groups already in use so the list doesn't splinter.
   group: string | null;
   // Inches; width runs side to side as seen from the front.
-  dimensions: { width: number; height: number; depth: number } | null;
+  dimensions: Dimensions | null;
   dimensionsNote: string | null;
   weightLb: number | null;
   summary: string;
@@ -36,47 +36,111 @@ export type CatalogItem = {
   // Served by the API under /api/assets/<id>/.
   image: string | null;
   model: string | null;
-  // `generated` models are procedural approximations Codex builds from the product photo when the listing has none.
+  // `generated` models are procedural approximations Grok builds from the product photos when the listing has none.
   modelSource: "listing" | "generated" | null;
-  // What the store calls the looks: Color, Finish, Fabric / Color.
+  // What the store calls the looks: Color, Finish, Size / Color. A look's `values` follow its " / "-separated parts.
   variantLabel: string;
-  // Every look the listing sells in the size and configuration imported, the listing's own among them. Empty when it
-  // sells one.
+  // Every configuration the listing sells (each size and color), the listing's own first. Empty when it sells one.
   variants: ItemVariant[];
   // The listing's own look, which `image`, `price` and `model` show; null when it sells one.
   variant: string | null;
 };
 
-// One color, fabric or finish of a product. Only the colors differ between looks, so each look's model is the item's
-// model with its materials recolored to match that look's photo.
+export type Dimensions = { width: number; height: number; depth: number };
+
+// One configuration of a product: a size, color, fabric or finish, or a combination. Looks of the same finish share a
+// model across sizes that only scale it, drawn at each look's own dimensions; another finish, or a size that changes
+// the parts, gets a model of its own, adapted by Grok from the listing's own look. Looks imported before sizes were
+// looks (colors only, models recolored from the item's) have none of the optional fields.
 export type ItemVariant = {
   id: string;
   name: string;
   url: string;
   price: number | null;
+  // Null until the look's build captures its page, for stores that show a look's photo only there.
   image: string | null;
-  // `#rrggbb` of the look's main material; null until its colors are read.
+  // `#rrggbb` of the look's main material; null until its model is built.
   swatch: string | null;
-  // The recolored model; null for the listing's own look and until it is built, which show the item's model.
+  // Null for the listing's own look and until it is built, which show the item's model.
   model: string | null;
+  // One per part of `variantLabel`.
+  values?: string[];
+  // The values that change the size or shape, joined, and those that change only color, fabric, finish or picture.
+  shape?: string;
+  finish?: string;
+  // Whether this look's size is the listing's own look scaled, read by the item's build along with `dimensions`.
+  scaled?: boolean;
+  // Inches; null shows the item's. A look with its own draws its model stretched to them.
+  dimensions?: Dimensions | null;
 };
+
+// What to count looks as: "3 colors", but "40 looks" for a label like Size / Color.
+export const lookNoun = (variantLabel: string) =>
+  variantLabel.includes(" / ") ? "look" : variantLabel;
+
+// A look's model builds as `buildModel` of `<item id>/<look id>`; the item's own as `buildModel` of its id.
+export const lookTarget = (itemId: string, lookId: string) => `${itemId}/${lookId}`;
+
+// Looks that can share one model: the sizes of one finish that only scale it, or else one size and finish. The listing's
+// own look is in its group. Null for looks imported before sizes were looks, which each build their own.
+export function modelGroup(item: Pick<CatalogItem, "variant">, look: ItemVariant) {
+  if (look.finish === undefined) return null;
+  return look.id === item.variant || look.scaled
+    ? `scaled|${look.finish}`
+    : `${look.shape}|${look.finish}`;
+}
+
+// The looks without a model whose builds to queue once the item has its own: each whose group has a model to share,
+// and the first of every other group, whose build queues the rest. So a Grok build per finish and per size that changes
+// the parts, and a quick share for every other size.
+export function looksToBuild(item: Pick<CatalogItem, "variant" | "variants">): ItemVariant[] {
+  const group = (look: ItemVariant) => modelGroup(item, look) ?? look.id;
+  const built = new Set(item.variants.filter((v) => v.id === item.variant || v.model).map(group));
+  const first = new Set<string>();
+  return item.variants.filter((look) => {
+    if (look.id === item.variant || look.model) return false;
+    const key = group(look);
+    if (!built.has(key) && first.has(key)) return false;
+    first.add(key);
+    return true;
+  });
+}
 
 export const itemVariant = (item: Pick<CatalogItem, "variants">, id: string | null) =>
   item.variants.find((v) => v.id === id) ?? null;
 
-// The model a copy shows: its look's, else the item's own.
-export const placedModel = (
-  item: Pick<CatalogItem, "variants" | "model">,
+// The model a copy shows and the size it is drawn at: its look's once built, else the item's own. `stretch` scales
+// each axis to the look's own dimensions, for a model shared by sizes that only scale it; otherwise the scale is
+// uniform, set by the width. Such a size draws its finish's model as soon as that is built, before its own share lands.
+export function placedModel(
+  item: Pick<CatalogItem, "variant" | "variants" | "model" | "dimensions">,
   variant: string | null,
-) => itemVariant(item, variant)?.model ?? item.model;
+): { model: string | null; dimensions: Dimensions | null; stretch: boolean } {
+  const own = { model: item.model, dimensions: item.dimensions, stretch: false };
+  const look = itemVariant(item, variant);
+  if (!look || look.id === item.variant) return own;
+  if (look.model)
+    return {
+      model: look.model,
+      dimensions: look.dimensions ?? item.dimensions,
+      stretch: !!look.dimensions,
+    };
+  const group = modelGroup(item, look);
+  const modelOf = (other: ItemVariant) => (other.id === item.variant ? item.model : other.model);
+  const shared =
+    group &&
+    look.dimensions &&
+    item.variants.find((o) => modelOf(o) && modelGroup(item, o) === group);
+  return shared ? { model: modelOf(shared), dimensions: look.dimensions!, stretch: true } : own;
+}
 
 export type Job = { state: "queued" } | { state: "running" } | { state: "failed"; error: string };
 
-// What GET /api/catalog returns: the stored item plus any in-flight model generation and recoloring of its looks, and
+// What GET /api/catalog returns: the stored item plus any in-flight model build of it and of each look, by look id, and
 // whether the server is still naming its group.
 export type CatalogEntry = CatalogItem & {
   modelJob: Job | null;
-  variantsJob: Job | null;
+  lookJobs: Record<string, Job>;
   grouping: boolean;
 };
 

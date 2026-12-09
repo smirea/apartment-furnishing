@@ -3,6 +3,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tracked } from "./children";
 
 if (!Bun.which("codex")) throw new Error("codex CLI not found on PATH");
 
@@ -19,11 +20,10 @@ export async function codex(args: string[], prompt: string, env?: Record<string,
       env: { ...process.env, ...env },
     },
   );
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
+  const [out, err, code] = await tracked(
+    proc,
+    Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
+  );
   return { out, err, code };
 }
 

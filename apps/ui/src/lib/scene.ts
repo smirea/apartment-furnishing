@@ -670,15 +670,24 @@ export function createViewer(
   const signature = (item: CatalogItem, model = item.model) =>
     `${item.id}|${model}|${item.mount}|${item.removeNodes.join(",")}`;
 
-  async function buildItem(item: CatalogItem, model = item.model): Promise<Object3D> {
-    const dims = item.dimensions;
+  // A look of another size brings its own dimensions with its model.
+  async function buildItem(
+    item: CatalogItem,
+    { model, dimensions: dims, stretch } = placedModel(item, null),
+  ): Promise<Object3D> {
     let object: Object3D;
     if (model) {
       object = (await gltf.loadAsync(model)).scene;
       for (const name of item.removeNodes) object.getObjectByName(name)?.removeFromParent();
       const size = new Box3().setFromObject(object).getSize(new Vector3());
       // Uniform scale keeps the model's proportions; listed width wins, otherwise assume glTF meters.
-      object.scale.setScalar(dims ? dims.width / 12 / size.x : 3.28084);
+      if (dims && stretch)
+        object.scale.set(
+          dims.width / 12 / size.x,
+          dims.height / 12 / size.y,
+          dims.depth / 12 / size.z,
+        );
+      else object.scale.setScalar(dims ? dims.width / 12 / size.x : 3.28084);
     } else {
       const { width, height, depth } = dims ?? { width: 24, height: 24, depth: 24 };
       object = new Mesh(new BoxGeometry(width / 12, height / 12, depth / 12), fallbackMat);
@@ -829,17 +838,19 @@ export function createViewer(
       const item = catalog[p.itemId];
       if (!item) continue;
       let root = roots.get(p.key);
-      const model = placedModel(item, p.variant);
-      if (root && root.userData.signature !== signature(item, model)) {
+      const look = placedModel(item, p.variant);
+      // Sizes that share a model differ only in their dimensions.
+      const shown = `${signature(item, look.model)}|${JSON.stringify(look.dimensions)}`;
+      if (root && root.userData.signature !== shown) {
         root.removeFromParent();
         root = undefined;
       }
       if (!root) {
         const fresh = new Group();
-        fresh.userData = { key: p.key, itemId: item.id, signature: signature(item, model) };
+        fresh.userData = { key: p.key, itemId: item.id, signature: shown };
         roots.set(p.key, fresh);
         itemGroup.add(fresh);
-        void buildItem(item, model).then((object) => {
+        void buildItem(item, look).then((object) => {
           // Unparented, so this is the item's own width, height and depth before it turns.
           fresh.userData.size = new Box3().setFromObject(object).getSize(new Vector3());
           fresh.add(object);

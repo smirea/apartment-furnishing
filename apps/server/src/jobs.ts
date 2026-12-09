@@ -22,7 +22,7 @@ export async function runImport(
 ): Promise<string> {
   if (!(await runnerOnline()))
     throw new RunnerOffline(
-      "Imports run on the Mac mini, and its job runner isn't running. Start it with bun scripts/runner-service.ts setup.",
+      "Imports run on the runner Mac (devbox), and its job runner isn't running. Start it with bun scripts/runner-service.ts setup.",
     );
   const id = (await db.jobs.enqueue(kind, url, category, mount))!;
   const deadline = Date.now() + IMPORT_TIMEOUT_MS;

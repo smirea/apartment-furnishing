@@ -96,8 +96,8 @@ function setting<T>(sql: Sql, key: string, fallback: () => T) {
   };
 }
 
-// Work a Worker can't do: page captures, Codex sessions, USDZ conversion. The Worker queues it, the runner on the Mac
-// mini claims and runs it. An import's result is the id it saved; builds have none.
+// Work a Worker can't do: page captures, Codex sessions, USDZ conversion. The Worker queues it, the runner on devbox
+// claims and runs it. An import's result is the id it saved; builds have none.
 export const JOB_KINDS = [
   "importItem",
   "importTexture",
@@ -106,12 +106,11 @@ export const JOB_KINDS = [
   "buildModel",
   "buildTexture",
   "buildCarpet",
-  "buildVariants",
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
-// `target` is the product URL of an import and the item id of a build (`buildVariants` recolors an item's model for each
-// of its looks). `category` limits an item import to one kind
+// `target` is the product URL of an import and the item id of a build, or `<id>/<look>` for one look's build. `category`
+// limits an item import to one kind
 // of product, so a link pasted in the Bed panel can't add a lamp nobody sees. `mount` sets how an imported item is
 // placed, so one pasted in the Wall panel hangs on a wall.
 export type QueuedJob = {
@@ -197,12 +196,13 @@ function jobQueue(sql: Sql) {
       ]);
       return rows!.length > 0;
     },
-    // Claims up to `limit` queued jobs of these kinds, oldest first.
+    // Claims up to `limit` queued jobs of these kinds, oldest first, except that a product's own build goes before the
+    // builds of other products' other looks, so a pasted link's model shows up first.
     claim: (kinds: readonly JobKind[], limit: number): Statement =>
       statement(
         `UPDATE jobs SET state = 'running', updatedAt = ?1 WHERE id IN (
 					SELECT id FROM jobs WHERE state = 'queued' AND kind IN (${kinds.map((k) => `'${k}'`).join(", ")})
-					ORDER BY id LIMIT ?2
+					ORDER BY target LIKE '%/%', id LIMIT ?2
 				) RETURNING id, kind, target, category, mount`,
         now(),
         limit,
