@@ -67,7 +67,7 @@ export async function createLayout(name: string, from: string | null) {
           ),
           statement(
             `INSERT INTO settings (key, value)
-						SELECT substr(key, 1, instr(key, ':')) || ?1, value FROM settings WHERE key IN ('fixtures:' || ?2, 'tv:' || ?2, 'curtains:' || ?2)`,
+						SELECT substr(key, 1, instr(key, ':')) || ?1, value FROM settings WHERE key IN ('fixtures:' || ?2, 'tv:' || ?2, 'curtains:' || ?2, 'wallTexture:' || ?2)`,
             id,
             from,
           ),
@@ -90,7 +90,7 @@ export async function deleteLayout(id: string) {
     statement("DELETE FROM layout_carpets WHERE layoutId = ?1", id),
     statement("DELETE FROM layout_hidden WHERE layoutId = ?1", id),
     statement(
-      `DELETE FROM settings WHERE key IN ('fixtures:' || ?1, 'tv:' || ?1, 'curtains:' || ?1)`,
+      `DELETE FROM settings WHERE key IN ('fixtures:' || ?1, 'tv:' || ?1, 'curtains:' || ?1, 'wallTexture:' || ?1)`,
       id,
     ),
     statement("DELETE FROM layouts WHERE id = ?1", id),
@@ -113,6 +113,8 @@ export const picksOf = (layout: string) =>
 export const tvOf = (layout: string) => db.setting<TvSettings>(`tv:${layout}`, () => DEFAULT_TV);
 export const curtainsOf = (layout: string) =>
   db.setting<CurtainSettings>(`curtains:${layout}`, () => DEFAULT_CURTAINS);
+export const wallTextureOf = (layout: string) =>
+  db.setting<{ visible: boolean }>(`wallTexture:${layout}`, () => ({ visible: true }));
 
 // A pick naming a deleted product already reads as nothing picked, but would come back if the same link were imported
 // again under the same id.

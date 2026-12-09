@@ -22,7 +22,15 @@ import {
 } from "@repo/shared/items";
 import { db } from "./db";
 import { runImport, startBuild } from "./jobs";
-import { curtainsOf, hiddenIn, picksOf, tvOf, unhide, type ProductKind } from "./layouts";
+import {
+  curtainsOf,
+  hiddenIn,
+  picksOf,
+  tvOf,
+  unhide,
+  wallTextureOf,
+  type ProductKind,
+} from "./layouts";
 import { findImported, removeProduct } from "./products";
 
 const { catalog, textures, tvs } = db;
@@ -86,7 +94,7 @@ type Source = {
   owns?(id: string): Promise<boolean>;
   // Restarts a failed or missing model or texture build.
   build?(id: string): Promise<void>;
-  extra?(layout: string): Promise<Pick<Fixture, "tv" | "curtains">>;
+  extra?(layout: string): Promise<Pick<Fixture, "tv" | "curtains" | "wallTexture">>;
 };
 
 const stored = (key: FixtureKey) => ({
@@ -241,7 +249,16 @@ const wallTextureSource: Source = {
         ready: !!t.texture,
       }));
   },
-  ...stored("wallTexture"),
+  selected: async (_, layout) => {
+    const { visible, picked } = await readWallTexture(layout);
+    return visible ? picked : null;
+  },
+  // Picking nothing switches the texture off and keeps the pick, so switching it on brings that one back.
+  select: async (id, layout) => {
+    await wallTextureOf(layout).set({ visible: id !== null });
+    if (id) await picksOf(layout).patch({ wallTexture: id });
+  },
+  extra: async (layout) => ({ wallTexture: await readWallTexture(layout) }),
   import: async (url) => {
     const texture = await textures.read(await runImport("importTexture", url));
     if (!texture.texture) await startBuild("buildTexture", texture.id);
@@ -249,6 +266,14 @@ const wallTextureSource: Source = {
   },
   build: async (id) => void (await startBuild("buildTexture", (await textures.read(id)).id)),
 };
+
+async function readWallTexture(layout: string) {
+  const [{ visible }, picks] = await Promise.all([
+    wallTextureOf(layout).get(),
+    picksOf(layout).get(),
+  ]);
+  return { visible, picked: picks.wallTexture ?? null };
+}
 
 export async function saveCurtains(change: Partial<CurtainSettings>, layout: string) {
   if (change.look) {

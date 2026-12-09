@@ -213,7 +213,17 @@
           if (key === "tv") dropTvDraft();
           await queryClient.cancelQueries({ queryKey: ["fixtures", at] });
           queryClient.setQueryData<Fixture[]>(["fixtures", at], (list) =>
-            list?.map((f) => (f.key === key ? { ...f, selected } : f)),
+            list?.map((f) =>
+              f.key !== key
+                ? f
+                : {
+                    ...f,
+                    selected,
+                    ...(f.wallTexture && {
+                      wallTexture: { visible: selected !== null, picked: selected ?? f.wallTexture.picked },
+                    }),
+                  },
+            ),
           );
           return { pick, at };
         },
@@ -553,6 +563,18 @@
           hint: curtainHint[id as CurtainState],
         })),
         pick: (id) => curtainsMutation.mutate({ state: id as CurtainState }),
+      };
+    // Off keeps the pick, so the switch shows once there is one to bring back.
+    const picked = f.wallTexture?.picked;
+    if (f.kind === "wallTexture" && picked && f.options.some((o) => o.id === picked && o.ready))
+      return {
+        label: "Wall texture",
+        selected: f.selected ? "on" : "off",
+        choices: [
+          { id: "on", label: "On", hint: "Cover the wall with the picked texture" },
+          { id: "off", label: "Off", hint: "Leave the wall bare" },
+        ],
+        pick: (id) => fixtureActions.wallTexture.select.mutate(id === "on" ? picked : null),
       };
     return null;
   }

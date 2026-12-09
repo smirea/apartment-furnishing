@@ -48,7 +48,12 @@ export type Fixture = FixtureSpec & {
   // The TV's mount and size, which the web plan also edits by hand.
   tv?: TvSettings;
   curtains?: CurtainSettings;
+  wallTexture?: WallTextureSettings;
 };
+
+// Off leaves the wall bare and `selected` null, so every client draws it bare, while `picked` keeps the texture that
+// comes back when it is switched on.
+export type WallTextureSettings = { visible: boolean; picked: string | null };
 
 // `closed` draws the curtains across the glass, `open` gathers them at the ends of their tracks, `off` leaves the
 // windows bare while keeping the pick.
