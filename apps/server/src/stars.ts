@@ -93,7 +93,7 @@ export const followPlacement = (
 ) =>
   statement(
     `UPDATE stars SET state = json_object('position', json(?1), 'rotation', json(?2), 'variant', NULLIF(config, ''))
-    WHERE layoutId = ?3 AND kind = 'item' AND link = ?4
+    WHERE layoutId = ?3 AND kind = 'item' AND link = ?4 AND productId = ?6
       AND config = COALESCE(?5, (SELECT variant FROM catalog_items WHERE id = ?6), '')`,
     JSON.stringify(position),
     JSON.stringify(rotation),

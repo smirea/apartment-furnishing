@@ -1195,7 +1195,7 @@
       const moved = list.map((s): Star => {
         if (s.kind !== "item") return s;
         const p = next.find((n) => n.key === s.link);
-        if (!p || itemStarConfig(p) !== s.config) return s;
+        if (!p || p.itemId !== s.productId || itemStarConfig(p) !== s.config) return s;
         const state = $state.snapshot({
           position: p.position,
           rotation: p.rotation,
@@ -1291,7 +1291,10 @@
     viewer?.select({ kind: "carpet", id: c.id });
   }
   const placedAs = (star: ItemStar) =>
-    placements.find((p) => p.key === star.link && itemStarConfig(p) === star.config) ?? null;
+    placements.find(
+      (p) =>
+        p.key === star.link && p.itemId === star.productId && itemStarConfig(p) === star.config,
+    ) ?? null;
   function itemStarTile(star: ItemStar): Tile {
     const item = catalog[star.productId]!;
     const look = itemVariant(item, star.state.variant);
@@ -1364,12 +1367,98 @@
         .map(carpetStarTile),
     };
   });
-  // What the popup over the selection stars.
-  const selectedStar = $derived(
+
+  // Swapping puts another product of the same kind where a copy stands, in its default look (a rug in the size closest
+  // to the one it replaces), as one undo step. The copy is a new one, so the old product's star stays where it was.
+  type Swap = { id: string; name: string; image: string | null; detail: string | null; run: () => void };
+  type CopyActions = { star: Star | null; toggleStar: () => void; swaps: Swap[] };
+  let swapOpen = $state<"popup" | "card" | null>(null);
+  const swapTarget = $derived(selectedKey ?? (selection?.kind === "carpet" ? selection.id : null));
+  $effect(() => {
+    void swapTarget;
+    swapOpen = null;
+  });
+  function itemSwaps(item: CatalogEntry, p: Placement): Swap[] {
+    const group = item.group ?? "Other";
+    return (item.mount === "wall" ? wallList : furnitureList)
+      .filter((o) => o.id !== item.id && (o.group ?? "Other") === group)
+      .map((o) => ({
+        id: o.id,
+        name: o.name,
+        image: o.image,
+        detail: [money(o), o.brand].filter(Boolean).join(" · ") || null,
+        run: () => void swapItem(item, p, o),
+      }));
+  }
+  async function swapItem(from: CatalogEntry, p: Placement, to: CatalogEntry) {
+    const key = crypto.randomUUID();
+    const [x, y, z] = p.position;
+    // A wall piece keeps its height and settles flush against the wall once its model loads; anything else sits the
+    // new product's own way when the two rest differently.
+    const height = from.mount === to.mount ? y : (to.defaultElevationIn ?? 0) / 12;
+    updatePlacements([
+      ...placements.filter((n) => n.key !== p.key),
+      { key, itemId: to.id, position: [x, height, z], rotation: [...p.rotation], variant: null },
+    ]);
+    swapOpen = null;
+    await tick();
+    viewer?.select({ kind: "item", key });
+  }
+  const carpetSwaps = (c: CarpetEntry): Swap[] =>
+    carpetList
+      .filter((o) => o.id !== c.id)
+      .map((o) => ({
+        id: o.id,
+        name: o.name,
+        image: carpetImage(o),
+        detail: [carpetPrice(o), o.placement ? "moves here from where it lies" : null]
+          .filter(Boolean)
+          .join(" · "),
+        run: () => void swapCarpet(c, o),
+      }));
+  async function swapCarpet(from: CarpetEntry, to: CarpetEntry) {
+    const placement = from.placement;
+    if (!placement) return;
+    const size = closestSize(variantOf(to).sizes, from.size);
+    if (carpetHitsWalls(placement, size, plan)) {
+      carpetError = `${to.name} comes no closer to this size than ${sizeLabel(size)}, which would cross a wall here.`;
+      return;
+    }
+    const state = (c: CarpetEntry): CarpetState => ({
+      variant: c.variant,
+      size: c.size,
+      placement: c.placement,
+    });
+    remember(
+      [
+        { key: carpetKey(from.id), before: state(from), after: { ...state(from), placement: null } },
+        { key: carpetKey(to.id), before: state(to), after: { ...state(to), size, placement } },
+      ],
+      "new",
+    );
+    swapOpen = null;
+    viewer?.select(null);
+    void saveCarpet(from.id, { placement: null }, null);
+    void saveCarpet(to.id, { size, placement }, null);
+    await tick();
+    viewer?.select({ kind: "carpet", id: to.id });
+  }
+  const itemActions = (item: CatalogEntry, p: Placement): CopyActions => ({
+    star: itemStarOf(p),
+    toggleStar: () => toggleItemStar(p),
+    swaps: itemSwaps(item, p),
+  });
+  const carpetActions = (c: CarpetEntry): CopyActions => ({
+    star: carpetStarOf(c),
+    toggleStar: () => toggleCarpetStar(c),
+    swaps: carpetSwaps(c),
+  });
+  // What the popup over the selection offers for it.
+  const selectedActions = $derived(
     selectedPlacement && selected
-      ? { star: itemStarOf(selectedPlacement), toggle: () => toggleItemStar(selectedPlacement) }
+      ? itemActions(selected, selectedPlacement)
       : selectedCarpet?.placement
-        ? { star: carpetStarOf(selectedCarpet), toggle: () => toggleCarpetStar(selectedCarpet) }
+        ? carpetActions(selectedCarpet)
         : null,
   );
 
@@ -1795,9 +1884,9 @@
 
 <div class="viewer" bind:this={container}>
   <div class="overlay" bind:this={overlay}>
-    {#if selectedAxes.length || selectedStar}
+    {#if selectedAxes.length || selectedActions}
       <div class="panel">
-        {#if selectedStar}{@render starToggle(selectedStar.star, selectedStar.toggle)}{/if}
+        {#if selectedActions}{@render copyActions("popup", selectedActions)}{/if}
         {#if selectedAxes.length}<Configurator axes={selectedAxes} compact />{/if}
         {#if carpetError}<p class="error">{carpetError}</p>{/if}
         {#if starError}<p class="error">{starError}</p>{/if}
@@ -2144,17 +2233,41 @@
 {/snippet}
 
 <!-- Starring keeps this exact config and where the copy stands, so taking it out and adding it back puts it there. -->
-{#snippet starToggle(star: Star | null, toggle: () => void)}
-  <button
-    type="button"
-    class="star-toggle"
-    class:on={!!star}
-    aria-pressed={!!star}
-    title={star
-      ? "Unstar: forget where it stands"
-      : "Star: keep this config at the top of its list, and remember where it stands"}
-    onclick={toggle}><span aria-hidden="true">{star ? "★" : "☆"}</span> {star ? "Starred" : "Star"}</button
-  >
+{#snippet copyActions(where: "popup" | "card", a: CopyActions)}
+  <div class="copy-actions">
+    {#if a.swaps.length}
+      <button
+        type="button"
+        aria-expanded={swapOpen === where}
+        title="Put another of these here instead"
+        onclick={() => (swapOpen = swapOpen === where ? null : where)}
+        ><span aria-hidden="true">⇄</span> Swap</button
+      >
+    {/if}
+    <button
+      type="button"
+      class="star-toggle"
+      class:on={!!a.star}
+      aria-pressed={!!a.star}
+      aria-label={a.star ? "Starred" : "Star"}
+      title={a.star
+        ? "Unstar: forget where it stands"
+        : "Star: keep this config at the top of its list, and remember where it stands"}
+      onclick={a.toggleStar}>{a.star ? "★" : "☆"}</button
+    >
+  </div>
+  {#if swapOpen === where}
+    <div class="swap-list">
+      {#each a.swaps as s (s.id)}
+        <button type="button" class="swap-option" onclick={s.run}>
+          {#if s.image}<img src={s.image} alt="" loading="lazy" />{:else}<span class="thumb"
+            ></span>{/if}
+          <span class="swap-name">{s.name}</span>
+          {#if s.detail}<span class="swap-detail">{s.detail}</span>{/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet tile(t: Tile)}
@@ -2323,9 +2436,7 @@
             {#if mountMutation.isError}<p class="error">{mountMutation.error.message}</p>{/if}
           {/if}
           {#if placement}
-            <div class="row">
-              {@render starToggle(itemStarOf(placement), () => toggleItemStar(placement))}
-            </div>
+            {@render copyActions("card", itemActions(item, placement))}
             {#if starError}<p class="error">{starError}</p>{/if}
             {#if itemAxes(item, placement).length}<Configurator
                 axes={itemAxes(item, placement)}
@@ -2438,9 +2549,7 @@
 
         <div class="controls">
           {#if c.placement}
-            <div class="row">
-              {@render starToggle(carpetStarOf(c), () => toggleCarpetStar(c))}
-            </div>
+            {@render copyActions("card", carpetActions(c))}
             {#if starError}<p class="error">{starError}</p>{/if}
           {/if}
           {#if carpetAxes(c).length}<Configurator axes={carpetAxes(c)} />{/if}
@@ -2971,12 +3080,62 @@
     color: var(--app-star);
   }
 
-  .star-toggle {
-    justify-self: start;
+  .copy-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
 
-  .star-toggle span {
+  .copy-actions .star-toggle {
+    margin-left: auto;
+    padding: 0.2rem 0.45rem;
+    border-color: transparent;
+    background: none;
+    color: var(--app-muted);
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .copy-actions .star-toggle.on {
     color: var(--app-star);
+  }
+
+  .swap-list {
+    display: grid;
+    gap: 0.25rem;
+    max-height: 15rem;
+    overflow-y: auto;
+  }
+
+  .swap-option {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    column-gap: 0.55rem;
+    align-items: center;
+    padding: 0.3rem;
+    text-align: left;
+  }
+
+  .swap-option img,
+  .swap-option .thumb {
+    grid-row: span 2;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.3rem;
+    background: var(--app-bg);
+    object-fit: cover;
+  }
+
+  .swap-name,
+  .swap-detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .swap-detail {
+    color: var(--app-muted);
+    font-size: 0.75rem;
   }
 
   .tile .warning {
