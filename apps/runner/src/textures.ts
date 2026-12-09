@@ -129,6 +129,8 @@ export async function importTextures(
     };
     await textures.put(texture);
     await assets.put(`${id}/${SPEC_FILE}`, specs[i]!);
+    // The Worker queues this too, but only if the import request is still open when the import ends.
+    if (!texture.texture) await db.jobs.enqueue("buildTexture", id);
     known.push(texture);
     imported.push(texture);
     log(

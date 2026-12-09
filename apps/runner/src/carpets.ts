@@ -4,6 +4,7 @@
 import {
   sameSize,
   sizeLabel,
+  textureTarget,
   type Carpet,
   type CarpetSize,
   type CarpetVariant,
@@ -285,6 +286,10 @@ ${pageContext(main!)}`,
   log(
     `  saved carpet ${id}: ${variants.length} look(s) (${variants.map((v) => v.name || "-").join(", ")}); ${listed.sizes.map(sizeLabel).join(", ")}; showing ${listed.name} ${sizeLabel(size)}`,
   );
+  // Queued here rather than by the Worker once the import request returns: capturing every look's page can outlast
+  // that request, and then nothing was ever drawn. The shown look goes first.
+  for (const look of variants.toSorted((a, b) => +(b.id === listed.id) - +(a.id === listed.id)))
+    if (!look.texture) await db.jobs.enqueue("buildCarpet", textureTarget(id, look.id));
   return carpet;
 }
 
