@@ -179,6 +179,19 @@
     text-decoration: line-through;
   }
 
+  .swatches button.unavailable::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(
+      to top right,
+      transparent calc(50% - 1px),
+      var(--app-text) 50%,
+      transparent calc(50% + 1px)
+    );
+  }
+
   /* A look still being drawn shows its listing photo, dimmed, with a spinner. */
   .swatches button.busy img {
     opacity: 0.45;
