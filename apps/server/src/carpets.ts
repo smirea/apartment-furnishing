@@ -16,7 +16,7 @@ const plan = planGeometry();
 // A request the caller can fix, answered with a 400.
 export class CarpetError extends Error {}
 
-const isPose = (value: unknown): value is CarpetPose =>
+export const isPose = (value: unknown): value is CarpetPose =>
   typeof value === "object" &&
   value !== null &&
   ["x", "z", "yaw"].every((k) => Number.isFinite((value as Record<string, unknown>)[k]));

@@ -2,6 +2,7 @@
 // so both share one definition of every table and of the job queue between them.
 import type { Carpet } from "./carpets";
 import type { CatalogItem, Job, Mount, Placement, TvModel, WallTexture } from "./items";
+import type { Star } from "./layouts";
 
 export type SqlValue = string | number | null;
 export type Statement = { sql: string; params: SqlValue[] };
@@ -284,6 +285,22 @@ export function createDb(sql: Sql) {
         variant: "value",
       },
       "rowid",
+    ),
+    stars: table<Star & { layoutId: string }>(
+      sql,
+      "stars",
+      "id",
+      {
+        id: "value",
+        layoutId: "value",
+        kind: "value",
+        productId: "value",
+        config: "value",
+        link: "value",
+        state: "json",
+        createdAt: "value",
+      },
+      "createdAt",
     ),
     textures: table<WallTexture>(
       sql,

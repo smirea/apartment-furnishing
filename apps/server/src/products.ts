@@ -67,6 +67,7 @@ async function deleteProduct(kind: ProductKind, id: string) {
       ),
     ),
     statement("DELETE FROM layout_hidden WHERE kind = ?1 AND productId = ?2", kind, id),
+    statement("DELETE FROM stars WHERE kind = ?1 AND productId = ?2", kind, id),
     statement(`DELETE FROM ${table} WHERE id = ?1`, id),
   ]);
   await dropPicks(

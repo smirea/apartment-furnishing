@@ -42,7 +42,14 @@
     type WallTexture,
     type WallTextureEntry,
   } from "@repo/shared/items";
-  import { LAYOUT_HEADER, productKey, type LayoutList } from "@repo/shared/layouts";
+  import {
+    carpetConfig,
+    itemConfig,
+    LAYOUT_HEADER,
+    productKey,
+    type LayoutList,
+    type Star,
+  } from "@repo/shared/layouts";
   import {
     createMutation,
     createQuery,
@@ -423,6 +430,7 @@
     peek: () => PeekContent | null;
     open: () => void;
     action: { label: string; icon: "+" | "✓" | "↻"; run: () => void } | null;
+    star?: boolean;
   };
   function toggleAction(
     on: boolean,
@@ -686,6 +694,7 @@
         changes.push({ key: placementKey(p.key), before: $state.snapshot(p), after: null });
       }
     placements = next;
+    followItemStars(next);
     if (mode) remember(changes, mode);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(savePlacements, SAVE_DELAY_MS);
@@ -710,7 +719,10 @@
     if (!at) return;
     await saving.catch(() => {});
     const data = await api<Placement[]>("/api/placements", undefined, at);
-    if (layout === at && !saveTimer && !unsaved.size) placements = data;
+    if (layout === at && !saveTimer && !unsaved.size) {
+      placements = data;
+      followItemStars(data);
+    }
   }
   $effect(() => {
     const at = layout;
@@ -894,7 +906,7 @@
       canUndo = history.canUndo;
       canRedo = history.canRedo;
       await Promise.all(
-        ["catalog", "carpets", "textures", "fixtures"].map((key) =>
+        ["catalog", "carpets", "textures", "fixtures", "stars"].map((key) =>
           queryClient.invalidateQueries({ queryKey: [key] }),
         ),
       );
@@ -923,6 +935,18 @@
   // An import that finishes after the plan switched layouts lands in the layout it was pasted in, saved straight away
   // since that room isn't on screen.
   async function addToRoom(itemId: string, at = layout, variant: string | null = null) {
+    const item = catalog[itemId];
+    const star =
+      at === layout && item
+        ? starList.find(
+            (s): s is ItemStar =>
+              s.kind === "item" &&
+              s.productId === itemId &&
+              s.config === itemConfig(variant ?? item.variant) &&
+              !placedAs(s),
+          )
+        : undefined;
+    if (star) return placeItemStar(star);
     const key = crypto.randomUUID();
     const elevation = (catalog[itemId]?.defaultElevationIn ?? 0) / 12;
     const placement: Placement = {
@@ -1007,6 +1031,8 @@
     queryClient.setQueryData<CarpetEntry[]>(key, (list) =>
       list?.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     );
+    const patched = queryClient.getQueryData<CarpetEntry[]>(key)?.find((c) => c.id === id);
+    if (patched) followCarpetStar(patched);
     try {
       const next = await api<CarpetEntry>(`/api/carpets/${id}`, {
         method: "PUT",
@@ -1025,6 +1051,12 @@
   }
 
   async function addCarpet(carpet: CarpetEntry) {
+    const star = starList.find(
+      (s): s is CarpetStar =>
+        s.kind === "carpet" && s.productId === carpet.id && s.config === carpetConfig(carpet),
+    );
+    if (star && !carpetHitsWalls(star.state.placement, star.state.size, plan))
+      return placeCarpetStar(carpet, star);
     const placement = carpetSpawn(carpet.size, plan);
     if (!placement) {
       carpetError = `At ${sizeLabel(carpet.size)} it doesn't fit in the middle of the living room`;
@@ -1126,6 +1158,219 @@
       : selected && selectedPlacement
         ? itemAxes(selected, selectedPlacement)
         : [],
+  );
+
+  // A star keeps a product's exact config and where its copy last stood; see Star in the shared layouts module. The
+  // server moves a star along as its copy saves, and this cache follows the same moves at once, so a copy removed
+  // before its save lands still comes back where it was.
+  type ItemStar = Extract<Star, { kind: "item" }>;
+  type CarpetStar = Extract<Star, { kind: "carpet" }>;
+  const starsQuery = createQuery(() => inLayout<Star[]>("stars", "/api/stars"));
+  const starList = $derived(starsQuery.data ?? []);
+  let starError = $state<string | null>(null);
+  const lookIdOf = (item: CatalogItem, p: Pick<Placement, "variant">) => p.variant ?? item.variant;
+  const itemStarConfig = (p: Placement) => {
+    const item = catalog[p.itemId];
+    return item ? itemConfig(lookIdOf(item, p)) : null;
+  };
+  const itemStarOf = (p: Placement) =>
+    (starList.find(
+      (s) =>
+        s.kind === "item" &&
+        s.link === p.key &&
+        s.productId === p.itemId &&
+        s.config === itemStarConfig(p),
+    ) as ItemStar | undefined) ?? null;
+  const carpetStarOf = (c: CarpetEntry) =>
+    c.placement
+      ? ((starList.find(
+          (s) => s.kind === "carpet" && s.productId === c.id && s.config === carpetConfig(c),
+        ) as CarpetStar | undefined) ?? null)
+      : null;
+  const setStars = (update: (list: Star[]) => Star[], at = layout) =>
+    queryClient.setQueryData<Star[]>(["stars", at], (list) => list && update(list));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  function followItemStars(next: Placement[]) {
+    setStars((list) => {
+      const moved = list.map((s): Star => {
+        if (s.kind !== "item") return s;
+        const p = next.find((n) => n.key === s.link);
+        if (!p || itemStarConfig(p) !== s.config) return s;
+        const state = $state.snapshot({
+          position: p.position,
+          rotation: p.rotation,
+          variant: lookIdOf(catalog[p.itemId]!, p),
+        });
+        return same(state, s.state) ? s : { ...s, state };
+      });
+      return moved.some((s, i) => s !== list[i]) ? moved : list;
+    });
+  }
+  function followCarpetStar(c: CarpetEntry) {
+    const placement = c.placement;
+    if (!placement) return;
+    const config = carpetConfig(c);
+    const state = { variant: c.variant, size: c.size, placement };
+    setStars((list) =>
+      list.some(
+        (s) =>
+          s.kind === "carpet" && s.productId === c.id && s.config === config && !same(s.state, state),
+      )
+        ? list.map((s) =>
+            s.kind === "carpet" && s.productId === c.id && s.config === config ? { ...s, state } : s,
+          )
+        : list,
+    );
+  }
+  async function putStar(body: Pick<Star, "kind" | "productId" | "link" | "state">) {
+    const at = layout;
+    starError = null;
+    try {
+      const star = await api<Star>("/api/stars", { method: "POST", body: JSON.stringify(body) }, at);
+      setStars((list) => [...list.filter((s) => s.id !== star.id), star], at);
+    } catch (error) {
+      starError = (error as Error).message;
+    }
+  }
+  function toggleItemStar(p: Placement) {
+    const star = itemStarOf(p);
+    if (star) return unstar(star);
+    const item = catalog[p.itemId];
+    if (!item) return;
+    const { position, rotation } = $state.snapshot(p);
+    void putStar({
+      kind: "item",
+      productId: p.itemId,
+      link: p.key,
+      state: { position, rotation, variant: lookIdOf(item, p) },
+    }).then(() => {
+      // A move made while the star was saving reached the server before the star did.
+      const now = placements.find((n) => n.key === p.key);
+      if (now && !same($state.snapshot(now.position), position)) followItemStars(placements);
+    });
+  }
+  function toggleCarpetStar(c: CarpetEntry) {
+    const star = carpetStarOf(c);
+    if (star) return unstar(star);
+    if (!c.placement) return;
+    void putStar({
+      kind: "carpet",
+      productId: c.id,
+      link: null,
+      state: { variant: c.variant, size: c.size, placement: c.placement },
+    });
+  }
+  async function unstar(star: Star) {
+    const at = layout;
+    starError = null;
+    setStars((list) => list.filter((s) => s.id !== star.id), at);
+    try {
+      await api(`/api/stars/${star.id}`, { method: "DELETE" }, at);
+    } catch (error) {
+      starError = (error as Error).message;
+      void queryClient.invalidateQueries({ queryKey: ["stars", at] });
+    }
+  }
+  // Back under the key it last had, unless another copy took that key since, in which case the star moves to the new one.
+  async function placeItemStar(star: ItemStar) {
+    const taken = placements.some((p) => p.key === star.link);
+    const key = taken ? crypto.randomUUID() : star.link;
+    updatePlacements([...placements, { key, itemId: star.productId, ...structuredClone(star.state) }]);
+    if (taken)
+      void putStar({ kind: "item", productId: star.productId, link: key, state: star.state });
+    await tick();
+    viewer?.select({ kind: "item", key });
+  }
+  async function placeCarpetStar(c: CarpetEntry, star: CarpetStar) {
+    if (carpetHitsWalls(star.state.placement, star.state.size, plan)) {
+      carpetError = "A wall now crosses where it lay. Add it and drag it into place instead.";
+      return;
+    }
+    void saveCarpet(c.id, structuredClone(star.state));
+    await tick();
+    viewer?.select({ kind: "carpet", id: c.id });
+  }
+  const placedAs = (star: ItemStar) =>
+    placements.find((p) => p.key === star.link && itemStarConfig(p) === star.config) ?? null;
+  function itemStarTile(star: ItemStar): Tile {
+    const item = catalog[star.productId]!;
+    const look = itemVariant(item, star.state.variant);
+    const placed = placedAs(star);
+    const name = look?.name ? `${item.name} (${look.name})` : item.name;
+    const image = look?.image ?? item.image;
+    const remove = (p: Placement) => {
+      updatePlacements(placements.filter((n) => n.key !== p.key));
+      if (selectedKey === p.key) viewer?.select(null);
+    };
+    return {
+      id: `star:${star.id}`,
+      name,
+      image,
+      swatchSize: null,
+      on: !!placed,
+      count: 0,
+      job: (look && item.lookJobs[look.id]) ?? item.modelJob,
+      warning: false,
+      star: true,
+      peek: () => ({ kind: "product", product: { ...itemProduct(item), name, image } }),
+      open: () =>
+        placed ? viewer?.select({ kind: "item", key: placed.key }) : void placeItemStar(star),
+      action: toggleAction(!!placed, "Put back where it was", "Remove from room", () =>
+        placed ? remove(placed) : void placeItemStar(star),
+      ),
+    };
+  }
+  function carpetStarTile(star: CarpetStar): Tile {
+    const c = carpetList.find((x) => x.id === star.productId)!;
+    const look = c.variants.find((v) => v.id === star.state.variant) ?? variantOf(c);
+    const placed = !!c.placement && carpetConfig(c) === star.config;
+    const name = `${c.name} (${[look.name, sizeLabel(star.state.size)].filter(Boolean).join(", ")})`;
+    const image = look.texture?.map ?? look.image;
+    return {
+      id: `star:${star.id}`,
+      name,
+      image,
+      swatchSize: null,
+      on: placed,
+      count: 0,
+      job: c.textureJobs[look.id],
+      warning: false,
+      star: true,
+      peek: () => ({ kind: "product", product: { ...carpetProduct(c), name, image } }),
+      open: () =>
+        placed ? viewer?.select({ kind: "carpet", id: c.id }) : void placeCarpetStar(c, star),
+      action: toggleAction(placed, "Put back where it lay", "Remove from room", () =>
+        placed ? removeCarpet(c) : void placeCarpetStar(c, star),
+      ),
+    };
+  }
+  const starredGroup = (tiles: Tile[]) =>
+    tiles.length ? [["Starred", tiles] as const satisfies readonly [string, Tile[]]] : [];
+  // Stars of products deleted from this layout stay until the product is deleted for good, but don't show.
+  const starTiles = $derived.by(() => {
+    const byOrder = starList.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const placeableIds = new Set(placeable.map((item) => item.id));
+    const items = byOrder.filter(
+      (s): s is ItemStar => s.kind === "item" && placeableIds.has(s.productId),
+    );
+    return {
+      furniture: items.filter((s) => catalog[s.productId]!.mount !== "wall").map(itemStarTile),
+      wall: items.filter((s) => catalog[s.productId]!.mount === "wall").map(itemStarTile),
+      carpets: byOrder
+        .filter(
+          (s): s is CarpetStar =>
+            s.kind === "carpet" && carpetList.some((c) => c.id === s.productId),
+        )
+        .map(carpetStarTile),
+    };
+  });
+  // What the popup over the selection stars.
+  const selectedStar = $derived(
+    selectedPlacement && selected
+      ? { star: itemStarOf(selectedPlacement), toggle: () => toggleItemStar(selectedPlacement) }
+      : selectedCarpet?.placement
+        ? { star: carpetStarOf(selectedCarpet), toggle: () => toggleCarpetStar(selectedCarpet) }
+        : null,
   );
 
   const carpetImport = createMutation(() => ({
@@ -1291,9 +1536,10 @@
       title: "Furniture",
       summary: String(furnitureList.length),
       modes: null,
-      groups: grouped(furnitureList).map(
-        ([group, items]) => [group, items!.map(itemTile)] as const,
-      ),
+      groups: [
+        ...starredGroup(starTiles.furniture),
+        ...grouped(furnitureList).map(([group, items]) => [group, items!.map(itemTile)] as const),
+      ],
       placeholder: "Paste an Amazon or Walmart link",
       importer: importMutation,
       errors: [],
@@ -1304,7 +1550,10 @@
       title: "Wall",
       summary: String(wallList.length),
       modes: null,
-      groups: grouped(wallList).map(([group, items]) => [group, items!.map(itemTile)] as const),
+      groups: [
+        ...starredGroup(starTiles.wall),
+        ...grouped(wallList).map(([group, items]) => [group, items!.map(itemTile)] as const),
+      ],
       placeholder: "Paste a link to art, a mirror or a wall shelf",
       importer: wallImport,
       errors: [],
@@ -1315,7 +1564,10 @@
       title: "Carpets",
       summary: String(carpetList.length),
       modes: null,
-      groups: [[null, carpetList.map(carpetTile)]],
+      groups: [
+        ...starredGroup(starTiles.carpets),
+        [starTiles.carpets.length ? "All" : null, carpetList.map(carpetTile)],
+      ],
       placeholder: "Paste a rug link",
       importer: carpetImport,
       errors: carpetError && !selectedCarpet ? [carpetError] : [],
@@ -1543,10 +1795,12 @@
 
 <div class="viewer" bind:this={container}>
   <div class="overlay" bind:this={overlay}>
-    {#if selectedAxes.length}
+    {#if selectedAxes.length || selectedStar}
       <div class="panel">
-        <Configurator axes={selectedAxes} compact />
+        {#if selectedStar}{@render starToggle(selectedStar.star, selectedStar.toggle)}{/if}
+        {#if selectedAxes.length}<Configurator axes={selectedAxes} compact />{/if}
         {#if carpetError}<p class="error">{carpetError}</p>{/if}
+        {#if starError}<p class="error">{starError}</p>{/if}
       </div>
     {/if}
   </div>
@@ -1889,6 +2143,20 @@
   ></button>
 {/snippet}
 
+<!-- Starring keeps this exact config and where the copy stands, so taking it out and adding it back puts it there. -->
+{#snippet starToggle(star: Star | null, toggle: () => void)}
+  <button
+    type="button"
+    class="star-toggle"
+    class:on={!!star}
+    aria-pressed={!!star}
+    title={star
+      ? "Unstar: forget where it stands"
+      : "Star: keep this config at the top of its list, and remember where it stands"}
+    onclick={toggle}><span aria-hidden="true">{star ? "★" : "☆"}</span> {star ? "Starred" : "Star"}</button
+  >
+{/snippet}
+
 {#snippet tile(t: Tile)}
   <div
     class="tile"
@@ -1911,6 +2179,7 @@
         >{/if}
     </button>
     {#if t.count > 1}<span class="badge count">{t.count}</span>{/if}
+    {#if t.star}<span class="badge star" aria-hidden="true">★</span>{/if}
     {#if t.warning}<span class="badge warning" aria-hidden="true">!</span>{/if}
     {#if t.action}
       {@const action = t.action}
@@ -2054,6 +2323,10 @@
             {#if mountMutation.isError}<p class="error">{mountMutation.error.message}</p>{/if}
           {/if}
           {#if placement}
+            <div class="row">
+              {@render starToggle(itemStarOf(placement), () => toggleItemStar(placement))}
+            </div>
+            {#if starError}<p class="error">{starError}</p>{/if}
             {#if itemAxes(item, placement).length}<Configurator
                 axes={itemAxes(item, placement)}
               />{/if}
@@ -2164,6 +2437,12 @@
         <p class="dims">{[look.name, sizeLabel(c.size)].filter(Boolean).join(", ")}</p>
 
         <div class="controls">
+          {#if c.placement}
+            <div class="row">
+              {@render starToggle(carpetStarOf(c), () => toggleCarpetStar(c))}
+            </div>
+            {#if starError}<p class="error">{starError}</p>{/if}
+          {/if}
           {#if carpetAxes(c).length}<Configurator axes={carpetAxes(c)} />{/if}
           {#if c.placement}
             <div class="row">
@@ -2684,6 +2963,20 @@
     left: 0.25rem;
     background: var(--app-accent);
     color: var(--app-accent-ink);
+  }
+
+  .tile .star {
+    left: 0.25rem;
+    background: var(--app-panel);
+    color: var(--app-star);
+  }
+
+  .star-toggle {
+    justify-self: start;
+  }
+
+  .star-toggle span {
+    color: var(--app-star);
   }
 
   .tile .warning {

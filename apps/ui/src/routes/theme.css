@@ -9,6 +9,7 @@ html[data-theme] {
   --app-accent: #7dd3b0;
   --app-accent-ink: #07130f;
   --app-error: #ff7b8a;
+  --app-star: #f5c451;
 }
 
 html[data-theme="light"] {
@@ -22,4 +23,5 @@ html[data-theme="light"] {
   --app-accent: #176b55;
   --app-accent-ink: #ffffff;
   --app-error: #b42335;
+  --app-star: #b7791f;
 }

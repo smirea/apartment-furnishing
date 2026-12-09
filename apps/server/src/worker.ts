@@ -52,6 +52,7 @@ import {
 } from "./layouts";
 import { clearAssets, findImported, removeProduct } from "./products";
 import { router } from "./router";
+import { followPlacement, listStars, putStar, removeStar, StarError } from "./stars";
 
 const { catalog, placements, textures, carpets } = db;
 const plan = planGeometry();
@@ -72,7 +73,10 @@ const productUrl = (url: unknown): url is string =>
   typeof url === "string" && /^https?:\/\//.test(url);
 const failure = (error: unknown) => {
   const fixable =
-    error instanceof FixtureError || error instanceof CarpetError || error instanceof LayoutError;
+    error instanceof FixtureError ||
+    error instanceof CarpetError ||
+    error instanceof LayoutError ||
+    error instanceof StarError;
   if (!fixable) console.error(error);
   return Response.json(
     { error: error instanceof Error ? error.message : String(error) },
@@ -461,6 +465,22 @@ const api = router({
       }
     },
   },
+  "/api/stars": {
+    GET: async (request) => Response.json(await listStars(await layoutOf(request))),
+    POST: async (request) => {
+      try {
+        return Response.json(await putStar(await body(request), await layoutOf(request)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  },
+  "/api/stars/:id": {
+    DELETE: async (request) => {
+      await removeStar(request.params.id!, await layoutOf(request));
+      return Response.json({ ok: true });
+    },
+  },
   "/api/plan": () => Response.json(plan),
   "/api/placements": {
     GET: async (request) =>
@@ -494,6 +514,7 @@ const api = router({
         ? { ...existing, position, rotation, variant }
         : { key, layoutId: await layoutOf(request), itemId, position, rotation, variant };
       await placements.put(saved);
+      await db.sql([followPlacement(saved.layoutId, key, saved)]);
       return Response.json(placementOf(saved));
     },
     DELETE: async (request) => {

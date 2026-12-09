@@ -4,6 +4,7 @@ import { DEFAULT_CURTAINS, type CurtainSettings, type FixtureKey } from "@repo/s
 import { DEFAULT_TV, type TvSettings } from "@repo/shared/items";
 import { FIRST_LAYOUT, LAYOUT_HEADER, type Layout, type LayoutList } from "@repo/shared/layouts";
 import { db } from "./db";
+import { followCarpet } from "./stars";
 
 export type ProductKind = "item" | "texture" | "carpet" | "tv";
 
@@ -38,6 +39,12 @@ export async function createLayout(name: string, from: string | null) {
   const [[taken]] = await db.sql([statement("SELECT 1 FROM layouts WHERE name = ?1", name)]);
   if (taken) throw new LayoutError(`There is already a layout named ${name}`);
   if (from) await existing(from);
+  // Each copy gets a key of its own, and each star the key of its copy's copy.
+  const keys = new Map<string, string>();
+  const [copies, stars] = from
+    ? await Promise.all([db.placements.where("layoutId", from), db.stars.where("layoutId", from)])
+    : [[], []];
+  for (const p of copies) keys.set(p.key, crypto.randomUUID());
   await db.sql([
     statement(
       "INSERT INTO layouts (id, name, createdAt) VALUES (?1, ?2, ?3)",
@@ -47,11 +54,29 @@ export async function createLayout(name: string, from: string | null) {
     ),
     ...(from
       ? [
-          statement(
-            `INSERT INTO placements (key, layoutId, itemId, position, rotation, variant)
-						SELECT lower(hex(randomblob(16))), ?1, itemId, position, rotation, variant FROM placements WHERE layoutId = ?2`,
-            id,
-            from,
+          ...copies.map((p) =>
+            statement(
+              "INSERT INTO placements (key, layoutId, itemId, position, rotation, variant) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+              keys.get(p.key)!,
+              id,
+              p.itemId,
+              JSON.stringify(p.position),
+              JSON.stringify(p.rotation),
+              p.variant,
+            ),
+          ),
+          ...stars.map((s) =>
+            statement(
+              "INSERT INTO stars (id, layoutId, kind, productId, config, link, state, createdAt) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+              crypto.randomUUID(),
+              id,
+              s.kind,
+              s.productId,
+              s.config,
+              s.kind === "item" ? (keys.get(s.link) ?? crypto.randomUUID()) : null,
+              JSON.stringify(s.state),
+              s.createdAt,
+            ),
           ),
           statement(
             `INSERT INTO layout_carpets (layoutId, carpetId, variant, size, placement)
@@ -89,6 +114,7 @@ export async function deleteLayout(id: string) {
     statement("DELETE FROM placements WHERE layoutId = ?1", id),
     statement("DELETE FROM layout_carpets WHERE layoutId = ?1", id),
     statement("DELETE FROM layout_hidden WHERE layoutId = ?1", id),
+    statement("DELETE FROM stars WHERE layoutId = ?1", id),
     statement(
       `DELETE FROM settings WHERE key IN ('fixtures:' || ?1, 'tv:' || ?1, 'curtains:' || ?1, 'wallTexture:' || ?1)`,
       id,
@@ -160,6 +186,9 @@ export async function putCarpetState(layout: string, carpetId: string, state: Ca
       JSON.stringify(state.size),
       state.placement && JSON.stringify(state.placement),
     ),
+    ...(state.placement
+      ? [followCarpet(layout, carpetId, { ...state, placement: state.placement })]
+      : []),
   ]);
 }
 
