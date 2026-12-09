@@ -429,7 +429,7 @@
     warning: boolean;
     peek: () => PeekContent | null;
     open: () => void;
-    action: { label: string; icon: "+" | "✓" | "↻"; run: () => void } | null;
+    action: { label: string; icon: "+" | "✓" | "↻" | "⇄"; run: () => void } | null;
     star?: boolean;
   };
   function toggleAction(
@@ -1370,25 +1370,24 @@
 
   // Swapping puts another product of the same kind where a copy stands, in its default look (a rug in the size closest
   // to the one it replaces), as one undo step. The copy is a new one, so the old product's star stays where it was.
-  type Swap = { id: string; name: string; image: string | null; detail: string | null; run: () => void };
-  type CopyActions = { star: Star | null; toggleStar: () => void; swaps: Swap[] };
+  type CopyActions = { star: Star | null; toggleStar: () => void; swaps: Tile[] };
+  // The panel's own tiles, with a click (or the corner button) swapping instead of opening or adding.
+  const swapTile = (t: Tile, name: string, run: () => void): Tile => ({
+    ...t,
+    open: run,
+    action: { label: `Swap in ${name}`, icon: "⇄", run },
+  });
   let swapOpen = $state<"popup" | "card" | null>(null);
   const swapTarget = $derived(selectedKey ?? (selection?.kind === "carpet" ? selection.id : null));
   $effect(() => {
     void swapTarget;
     swapOpen = null;
   });
-  function itemSwaps(item: CatalogEntry, p: Placement): Swap[] {
+  function itemSwaps(item: CatalogEntry, p: Placement): Tile[] {
     const group = item.group ?? "Other";
     return (item.mount === "wall" ? wallList : furnitureList)
       .filter((o) => o.id !== item.id && (o.group ?? "Other") === group)
-      .map((o) => ({
-        id: o.id,
-        name: o.name,
-        image: o.image,
-        detail: [money(o), o.brand].filter(Boolean).join(" · ") || null,
-        run: () => void swapItem(item, p, o),
-      }));
+      .map((o) => swapTile(itemTile(o), o.name, () => void swapItem(item, p, o)));
   }
   async function swapItem(from: CatalogEntry, p: Placement, to: CatalogEntry) {
     const key = crypto.randomUUID();
@@ -1404,18 +1403,11 @@
     await tick();
     viewer?.select({ kind: "item", key });
   }
-  const carpetSwaps = (c: CarpetEntry): Swap[] =>
+  // A rug already on the floor elsewhere moves here.
+  const carpetSwaps = (c: CarpetEntry): Tile[] =>
     carpetList
       .filter((o) => o.id !== c.id)
-      .map((o) => ({
-        id: o.id,
-        name: o.name,
-        image: carpetImage(o),
-        detail: [carpetPrice(o), o.placement ? "moves here from where it lies" : null]
-          .filter(Boolean)
-          .join(" · "),
-        run: () => void swapCarpet(c, o),
-      }));
+      .map((o) => swapTile(carpetTile(o), o.name, () => void swapCarpet(c, o)));
   async function swapCarpet(from: CarpetEntry, to: CarpetEntry) {
     const placement = from.placement;
     if (!placement) return;
@@ -2238,6 +2230,7 @@
     {#if a.swaps.length}
       <button
         type="button"
+        class="swap-toggle"
         aria-expanded={swapOpen === where}
         title="Put another of these here instead"
         onclick={() => (swapOpen = swapOpen === where ? null : where)}
@@ -2257,15 +2250,8 @@
     >
   </div>
   {#if swapOpen === where}
-    <div class="swap-list">
-      {#each a.swaps as s (s.id)}
-        <button type="button" class="swap-option" onclick={s.run}>
-          {#if s.image}<img src={s.image} alt="" loading="lazy" />{:else}<span class="thumb"
-            ></span>{/if}
-          <span class="swap-name">{s.name}</span>
-          {#if s.detail}<span class="swap-detail">{s.detail}</span>{/if}
-        </button>
-      {/each}
+    <div class="tiles swap-list">
+      {#each a.swaps as t (t.id)}{@render tile(t)}{/each}
     </div>
   {/if}
 {/snippet}
@@ -3100,42 +3086,24 @@
     color: var(--app-star);
   }
 
-  .swap-list {
-    display: grid;
-    gap: 0.25rem;
-    max-height: 15rem;
-    overflow-y: auto;
-  }
-
-  .swap-option {
-    display: grid;
-    grid-template-columns: 2.5rem minmax(0, 1fr);
-    column-gap: 0.55rem;
+  .copy-actions .swap-toggle {
+    display: inline-flex;
     align-items: center;
-    padding: 0.3rem;
-    text-align: left;
-  }
-
-  .swap-option img,
-  .swap-option .thumb {
-    grid-row: span 2;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 0.3rem;
-    background: var(--app-bg);
-    object-fit: cover;
-  }
-
-  .swap-name,
-  .swap-detail {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .swap-detail {
+    gap: 0.3rem;
+    padding: 0.15rem 0.3rem;
+    border: none;
     color: var(--app-muted);
-    font-size: 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .copy-actions .swap-toggle:hover,
+  .copy-actions .swap-toggle[aria-expanded="true"] {
+    color: var(--app-text);
+  }
+
+  .swap-list {
+    max-height: 16rem;
+    overflow-y: auto;
   }
 
   .tile .warning {
