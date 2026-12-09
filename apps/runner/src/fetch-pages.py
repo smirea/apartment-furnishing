@@ -2,6 +2,7 @@
 # Camoufox (a fingerprint-hardened Firefox) because Walmart's bot check blocks headless Chrome,
 # stealth-flagged Chrome, Playwright/agent-browser and patchright.
 # Run: uv run -p 3.12 --with 'camoufox[geoip]' python -I scripts/fetch-pages.py <url>...
+import contextlib
 import json
 import sys
 from urllib.parse import urlparse
@@ -213,7 +214,8 @@ def capture(page, url):
 
 
 pages = []
-with Camoufox(headless=True, humanize=True) as browser:
+# stdout carries only the JSON: Camoufox prints its first-run browser download there, which broke the parse.
+with contextlib.redirect_stdout(sys.stderr), Camoufox(headless=True, humanize=True) as browser:
     page = browser.new_page()
     for url in sys.argv[1:]:
         pages.append(capture(page, url))
