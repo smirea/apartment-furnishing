@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+cache="$HOME/.cache/apartment-dust"
+command -v llama-server >/dev/null || brew install llama.cpp
+uv venv --allow-existing -p 3.13 "$cache/venv"
+uv pip install --python "$cache/venv/bin/python" mlx-lm==0.32.2 mlx-vlm==0.8.5 mlx==0.32.5 bpy==5.2.5 trimesh==5.2.5 'sand3d @ git+https://github.com/Sandflow-ai/sand3d@9b1e7c579788c2c41445a830764e47549ee5115f'
+"$cache/venv/bin/python" setup.py

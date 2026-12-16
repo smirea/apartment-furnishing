@@ -177,14 +177,17 @@ function jobQueue(sql: Sql) {
     async states(kind: JobKind): Promise<Map<string, Job>> {
       const [rows] = (await sql([
         statement(
-          "SELECT target, state, error FROM jobs WHERE kind = ?1 AND state != 'done' ORDER BY id",
+          "SELECT target, state, error, result FROM jobs WHERE kind = ?1 AND state != 'done' ORDER BY id",
           kind,
         ),
-      ])) as [Pick<JobRow, "target" | "state" | "error">[]];
+      ])) as [Pick<JobRow, "target" | "state" | "error" | "result">[]];
       return new Map(
         rows.map((r) => [
           r.target,
-          r.state === "failed" ? { state: "failed", error: r.error ?? "" } : { state: r.state },
+          {
+            ...(r.state === "failed" ? { state: "failed", error: r.error ?? "" } : { state: r.state }),
+            ...(kind === "buildModel" && r.result && { preview: r.result }),
+          },
         ]),
       ) as Map<string, Job>;
     },

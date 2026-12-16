@@ -134,7 +134,9 @@ export function placedModel(
   return shared ? { model: modelOf(shared), dimensions: look.dimensions!, stretch: true } : own;
 }
 
-export type Job = { state: "queued" } | { state: "running" } | { state: "failed"; error: string };
+export type Job = ({ state: "queued" } | { state: "running" } | { state: "failed"; error: string }) & {
+  preview?: string;
+};
 
 // What GET /api/catalog returns: the stored item plus any in-flight model build of it and of each look, by look id, and
 // whether the server is still naming its group.

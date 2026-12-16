@@ -102,10 +102,12 @@ async function serveAsset(request: Request, key: string) {
   const object = await env.FILES.get(key, { onlyIf: request.headers });
   if (!object) {
     // `wrangler dev` starts with an empty bucket, so a local server reads the photos and models production has.
-    if (env.ASSETS_FALLBACK_URL)
-      return fetch(new URL(new URL(request.url).pathname, env.ASSETS_FALLBACK_URL), {
+    if (env.ASSETS_FALLBACK_URL) {
+      const url = new URL(request.url);
+      return fetch(new URL(url.pathname + url.search, env.ASSETS_FALLBACK_URL), {
         headers: { authorization: `Bearer ${env.ASSETS_FALLBACK_TOKEN}` },
       });
+    }
     return new Response("Not found", { status: 404 });
   }
   const headers = new Headers();
@@ -167,6 +169,8 @@ const api = router({
           .filter((item) => !hidden.has(item.id))
           .map((item): CatalogEntry => ({
             ...item,
+            // Only clients see drafts. Variant builders always read the final catalog model.
+            model: item.model ?? jobs.get(item.id)?.preview ?? null,
             modelJob: jobs.get(item.id) ?? null,
             lookJobs: Object.fromEntries(
               item.variants.flatMap((v) => {
@@ -254,8 +258,11 @@ const api = router({
       return Response.json({ deleted: await removeProduct("item", id, await layoutOf(request)) });
     },
   },
-  "/api/catalog/:id/model.usdz": async (request) =>
-    serveAsset(request, `items/${request.params.id}/model.usdz`),
+  "/api/catalog/:id/model.usdz": async (request) => {
+    // The AR app carries the GLB query string over to this fixed endpoint.
+    const folder = new URL(request.url).searchParams.has("preview") ? "preview/" : "";
+    return serveAsset(request, `items/${request.params.id}/${folder}model.usdz`);
+  },
   "/api/textures": {
     GET: async (request) => {
       const [all, jobs, hidden] = await Promise.all([

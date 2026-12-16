@@ -4,7 +4,8 @@ import { statement, type JobKind, type QueuedJob } from "@repo/shared/db";
 import env from "@repo/shared/env";
 import { generateCarpetTexture, importCarpet } from "./carpets";
 import { groupFurniture, importProducts } from "./catalog";
-import { generateLook, generateModel } from "./generate-model";
+import { collectPhotos, generateLook, generateModel } from "./generate-model";
+import { nextPreview, previewIdle, previewModel } from "./preview";
 import { db } from "./remote";
 import { generateTexture, importTexture } from "./textures";
 import { importTv } from "./tvs";
@@ -27,7 +28,7 @@ const RUN: Record<JobKind, (job: QueuedJob) => Promise<string | null>> = {
   buildModel: async (job) => (
     job.target.includes("/")
       ? await generateLook(job.target, log)
-      : await generateModel(await db.catalog.read(job.target), log),
+      : await generateModel(await db.catalog.read(job.target), log, job.id),
     null
   ),
   buildTexture: async (job) => (
@@ -64,6 +65,7 @@ async function run(pool: (typeof POOLS)[number], job: QueuedJob) {
 // One request per poll: the heartbeat the Worker checks before queuing an import, cleanup, and a claim per free pool.
 async function poll() {
   const free = POOLS.filter((p) => p.running < p.size);
+  const ahead = previewIdle() && !free.some((p) => p.kinds.includes("buildModel"));
   const now = Date.now();
   const results = await db.sql([
     statement(
@@ -75,7 +77,18 @@ async function poll() {
       new Date(now - ORPHAN_MS).toISOString(),
     ),
     ...free.map((p) => db.jobs.claim(p.kinds, p.size - p.running)),
+    ...(ahead ? [nextPreview] : []),
   ]);
+  const queued = ahead && results.at(-1)?.[0];
+  if (queued) {
+    const id = queued.target as string;
+    void db.catalog
+      .read(id)
+      .then((item) =>
+        previewModel(item, (work) => collectPhotos(id, work), queued.id as number, log),
+      )
+      .catch(console.error);
+  }
   free.forEach((pool, i) => {
     for (const job of results[i + 2] as unknown as QueuedJob[]) void run(pool, job);
   });

@@ -15,6 +15,7 @@ import { basename, extname, join } from "node:path";
 import { fetchPages, GALLERY_DIR, queueModels, storeLookPhoto } from "./catalog";
 import { codex } from "./codex";
 import { grok } from "./grok";
+import { previewModel } from "./preview";
 import { assets, db } from "./remote";
 import { uploadModel } from "./usdz";
 
@@ -170,9 +171,17 @@ async function runGrok(work: string, prompt: string, effort: "low" | "medium") {
 export async function generateModel(
   item: CatalogItem,
   log: (line: string) => void = () => {},
+  jobId?: number,
 ): Promise<CatalogItem> {
   const work = await mkdtemp(join(tmpdir(), `model-${item.id}-`));
   const photos = await collectPhotos(item.id, work);
+  if (jobId && !item.model)
+    void previewModel(
+      item,
+      photos.map((p) => join(work, p)),
+      jobId,
+      log,
+    );
   log(`grok: modeling ${item.id} from ${photos.length} photo(s) in ${work}`);
   await runGrok(work, await prompt(item, photos), "medium");
   const { swatch, shapes, ...size } = await readBuilt(

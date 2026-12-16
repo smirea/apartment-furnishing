@@ -62,6 +62,7 @@ fi
 cd "${CHECKOUT}"
 echo "${HOST}: master at $(git log -1 --format='%h %s')"
 bun install --frozen-lockfile >/dev/null
+./apps/runner/dust/setup
 # Product pages are captured with Camoufox, whose browser downloads on first use.
 uv run -q -p 3.12 --with 'camoufox[geoip]' python -m camoufox fetch >/dev/null
 

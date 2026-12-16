@@ -366,6 +366,19 @@
   type PeekContent =
     | { kind: "texture"; texture: WallTextureEntry }
     | { kind: "product"; product: Product };
+  const showingPreview = (item: CatalogEntry) =>
+    !!item.modelJob?.preview && item.model === item.modelJob.preview;
+  function modelStatus(item: CatalogEntry) {
+    if (showingPreview(item)) {
+      if (item.modelJob?.state === "failed") return "Approximate preview · Final model failed";
+      if (item.modelJob?.state === "queued") return "Approximate preview · Final model queued";
+      return "Approximate preview · Building final model";
+    }
+    if (building(item.modelJob)) return "Building 3D model";
+    if (item.modelJob?.state === "failed") return "3D model failed";
+    if (item.modelSource === "generated") return "AI 3D model";
+    return item.model ? "3D model" : "No 3D model";
+  }
   const itemProduct = (item: CatalogEntry, warning: string | null = null): Product => ({
     name: item.name,
     image: item.image,
@@ -383,15 +396,7 @@
           (item.weightLb ? ` · ${item.weightLb} lb` : "")
         : "",
       [
-        building(item.modelJob)
-          ? "Building 3D model"
-          : item.modelJob?.state === "failed"
-            ? "3D model failed"
-            : item.modelSource === "generated"
-              ? "AI 3D model"
-              : item.model
-                ? "3D model"
-                : "No 3D model",
+        modelStatus(item),
         placedCount(item.id) ? `${placedCount(item.id)} in the room` : null,
       ]
         .filter(Boolean)
@@ -2484,10 +2489,10 @@
 
         <p class="model-status">
           {#if cardJob?.state === "queued" || cardJob?.state === "running"}
-            <span class="status busy">Building 3D model · 2–5 min</span>
+            <span class="status busy">{modelStatus(item)}</span>
           {:else}
             {#if cardJob?.state === "failed"}<span class="error"
-                >3D model failed: {cardJob.error}</span
+                >{modelStatus(item)}: {cardJob.error}</span
               >
             {:else if item.modelSource === "listing"}<span class="muted"
                 >3D model from the listing</span
@@ -2496,12 +2501,12 @@
             {:else}<span class="muted">No 3D model</span>{/if}
             {#if item.modelSource !== "listing"}
               <button type="button" onclick={() => generateMutation.mutate(item.id)}>
-                {item.modelSource === "generated" ? "Regenerate" : "Generate"} 3D model
+                {cardJob?.state === "failed" ? "Retry" : item.modelSource === "generated" ? "Regenerate" : "Generate"} 3D model
               </button>
             {/if}
           {/if}
         </p>
-        {#if item.variants.length > 1 && item.model}
+        {#if item.variants.length > 1 && item.model && !showingPreview(item)}
           <p class="model-status">
             {#if lookJobs.some(building)}
               <span class="status busy"
