@@ -24,6 +24,8 @@ export type CatalogItem = {
   group: string | null;
   // Inches; width runs side to side as seen from the front.
   dimensions: Dimensions | null;
+  // Measurements from an incomplete listing, kept until the model builder resolves the full size.
+  partialDimensions: Partial<Dimensions> | null;
   dimensionsNote: string | null;
   weightLb: number | null;
   summary: string;

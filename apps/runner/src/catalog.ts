@@ -16,6 +16,7 @@ import { productKey } from "@repo/shared/layouts";
 import { join } from "node:path";
 import { codexStructured } from "./codex";
 import { readGlb } from "./glb";
+import { listedSize, type ListedDimensions } from "./item-dimensions";
 import { listedLooks } from "./item-variants";
 import { assets, db } from "./remote";
 import { slug } from "./slug";
@@ -78,13 +79,13 @@ const productSchema = {
         "curtain covers curtains and drapes of any kind, including sheers and blackout panels",
     },
     dimensions: {
-      type: ["object", "null"],
+      type: "object",
       additionalProperties: false,
       required: ["width", "height", "depth"],
       properties: {
-        width: { type: "number" },
-        height: { type: "number" },
-        depth: { type: "number" },
+        width: { type: ["number", "null"] },
+        height: { type: ["number", "null"] },
+        depth: { type: ["number", "null"] },
       },
       description:
         "Overall assembled size in inches as placed in a room (for TVs: without stand). Width is side to side seen from the front. For sectionals and L-shapes this is the whole footprint.",
@@ -136,7 +137,7 @@ type Product = {
   price: number | null;
   currency: string;
   category: string;
-  dimensions: { width: number; height: number; depth: number } | null;
+  dimensions: ListedDimensions;
   dimensionsNote: string | null;
   weightLb: number | null;
   summary: string;
@@ -257,7 +258,7 @@ async function readProduct(page: PageData, mount?: Mount): Promise<Product> {
       .map(async (url) => `${url} (nodes: ${(await glbNodeNames(url)).join(", ") || "unknown"})`),
   );
   return codexStructured<Product>(
-    `Extract product information from this retailer page capture. Use only facts in the input. If width/height/depth are not all listed but can be derived (for example a TV's width from its diagonal and 16:9 aspect), derive them and explain in dimensionsNote; otherwise use null. Convert sizes to inches and weight to pounds. Pick imageUrl from the image candidates and modelUrl from the 3D model candidates exactly as written. ${mount ? `It will be mounted on a ${mount}: set mount to ${mount}, defaultElevationIn to the usual height of its bottom edge when hung there, and removeNodes to any model nodes it doesn't need there.` : "Decide how the item mounts in a home and which model nodes to drop for that mount."}
+    `Extract product information from this retailer page capture. Use only facts in the input. Report each overall dimension independently. Keep every listed measurement even when others are missing. Derive missing values only when possible (for example a TV’s width from its diagonal and 16:9 aspect), explain those in dimensionsNote, and use null for each unknown axis. Convert sizes to inches and weight to pounds. Pick imageUrl from the image candidates and modelUrl from the 3D model candidates exactly as written. ${mount ? `It will be mounted on a ${mount}: set mount to ${mount}, defaultElevationIn to the usual height of its bottom edge when hung there, and removeNodes to any model nodes it doesn't need there.` : "Decide how the item mounts in a home and which model nodes to drop for that mount."}
 
 3D model candidates:
 ${modelLines.join("\n") || "none"}
@@ -345,7 +346,8 @@ export async function importProducts(
   const imported: CatalogItem[] = [];
   for (const page of await fetchPages(urls)) {
     log(`→ ${page.title.slice(0, 80)} (${page.models.length} model candidate(s))`);
-    const { imageUrl, modelUrl, lookDimensions, ...product } = await readProduct(page, mount);
+    const { imageUrl, modelUrl, lookDimensions, dimensions, ...info } = await readProduct(page, mount);
+    const product = { ...info, ...listedSize(dimensions) };
     if (mount) product.mount = mount;
     // TVs are built into the plan; the TV panel only needs their size.
     if (product.category === "tv")
@@ -377,7 +379,9 @@ export async function importProducts(
     } else if (existing?.modelSource === "generated") {
       ({ model, modelSource } = existing);
       // The generated model was sized from the photos, which beat the spec table it was read from.
-      ({ dimensions: product.dimensions, dimensionsNote: product.dimensionsNote } = existing);
+      product.dimensions = existing.dimensions;
+      product.dimensionsNote = existing.dimensionsNote;
+      product.partialDimensions = null;
     }
 
     // Built looks stay good while the model they were made from does.
@@ -399,7 +403,7 @@ export async function importProducts(
     };
     await catalog.put(item);
     log(
-      `  saved ${id}: ${product.price ?? "?"} ${product.currency}, dims ${JSON.stringify(product.dimensions)}, ${page.images.length} photo(s), model ${model ? "yes" : "no"}, ${variants.length} look(s)`,
+      `  saved ${id}: ${product.price ?? "?"} ${product.currency}, dims ${JSON.stringify(item.dimensions ?? item.partialDimensions)}, ${page.images.length} photo(s), model ${model ? "yes" : "no"}, ${variants.length} look(s)`,
     );
     await queueModels(item);
     imported.push(item);

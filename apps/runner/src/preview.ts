@@ -52,6 +52,8 @@ export function previewModel(
     const job = await db.jobs.read(jobId);
     if (!job || !["queued", "running"].includes(job.state) || job.result !== null || item.model)
       return;
+    const measurements = item.dimensions ?? item.partialDimensions;
+    if (!measurements) throw new Error("no listed measurement to scale the preview");
     const start = performance.now();
     const work = await realpath(await mkdtemp("/tmp/apartment-preview-"));
     try {
@@ -91,7 +93,7 @@ export function previewModel(
           "-B",
           join(source, "build.py"),
         ],
-        dimensions,
+        measurements,
         30_000,
         work,
       );

@@ -15,6 +15,7 @@ import { basename, extname, join } from "node:path";
 import { fetchPages, GALLERY_DIR, queueModels, storeLookPhoto } from "./catalog";
 import { codex } from "./codex";
 import { grok } from "./grok";
+import { sizeLine } from "./item-dimensions";
 import { previewModel } from "./preview";
 import { assets, db } from "./remote";
 import { uploadModel } from "./usdz";
@@ -30,11 +31,6 @@ const UV_CACHE = join(tmpdir(), "apartment-runner-uv");
 
 const CODEX_EFFORT = "medium";
 
-const sizeLine = (d: Dimensions | null, note?: string | null) =>
-  d
-    ? `${d.width} in wide (left to right, seen from the front) × ${d.height} in tall × ${d.depth} in deep${note ? `. ${note}` : ""}`
-    : "not listed; estimate it from the photos";
-
 // The sizes and configurations the listing sells besides its own, which the item's build sizes up in the same pass.
 const otherShapes = (item: CatalogItem) => {
   const own = item.variants.find((v) => v.id === item.variant)?.shape;
@@ -47,7 +43,7 @@ async function prompt(item: CatalogItem, photos: string[]) {
   return (await PROMPT_FILE.text())
     .replace("{{name}}", item.name)
     .replace("{{category}}", item.category)
-    .replace("{{size}}", sizeLine(item.dimensions, item.dimensionsNote))
+    .replace("{{size}}", sizeLine(item.dimensions ?? item.partialDimensions, item.dimensionsNote))
     .replace("{{summary}}", item.summary)
     .replace("{{photos}}", photos.map((p, i) => `${i + 1}. ${p}`).join("\n"))
     .replace(
@@ -205,7 +201,14 @@ export async function generateModel(
       ...((same || shape) && { scaled: same || shape!.scaled }),
     };
   });
-  const updated: CatalogItem = { ...current, ...size, model, modelSource: "generated", variants };
+  const updated: CatalogItem = {
+    ...current,
+    ...size,
+    partialDimensions: null,
+    model,
+    modelSource: "generated",
+    variants,
+  };
   await db.catalog.put(updated);
   await queueModels(updated);
   log(`grok: ${item.id} done, ${JSON.stringify(size)} (${work})`);

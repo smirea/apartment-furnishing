@@ -259,6 +259,7 @@ export function createDb(sql: Sql) {
         category: "value",
         group: "value",
         dimensions: "json",
+        partialDimensions: "json",
         dimensionsNote: "value",
         weightLb: "value",
         summary: "value",

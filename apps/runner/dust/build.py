@@ -67,10 +67,19 @@ if (
 ):
     raise ValueError("Invalid preview mesh")
 dims = json.load(sys.stdin)
-if dims:
-    expected = np.array([dims[k] for k in ("width", "height", "depth")]) * 0.0254
-    if max(abs(scene.extents / expected - 1)) > 0.1:
-        raise ValueError("Preview dimensions differ by more than 10%")
-    scene.apply_transform(np.diag([*(expected / scene.extents), 1]))
+if not dims:
+    raise ValueError("Missing preview measurements")
+expected = np.array([dims.get(k, np.nan) for k in ("width", "height", "depth")]) * 0.0254
+known = np.isfinite(expected)
+if not known.any() or (expected[known] <= 0).any():
+    raise ValueError("Invalid preview measurements")
+if not known.all():
+    # Without a complete bounding box Dust chooses its own scale. Anchor it to the longest listed side.
+    axis = np.nanargmax(expected)
+    scene.apply_scale(expected[axis] / scene.extents[axis])
+    expected[~known] = scene.extents[~known]
+if max(abs(scene.extents / expected - 1)) > 0.1:
+    raise ValueError("Preview dimensions differ by more than 10%")
+scene.apply_transform(np.diag([*(expected / scene.extents), 1]))
 scene.apply_translation([0, -scene.bounds[0, 1], 0])
 scene.export("preview.glb")
