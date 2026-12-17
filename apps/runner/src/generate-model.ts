@@ -13,8 +13,9 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { fetchPages, GALLERY_DIR, queueModels, storeLookPhoto } from "./catalog";
+import { tracked } from "./children";
 import { codex } from "./codex";
-import { grok } from "./grok";
+import { grok, GROK_MODEL } from "./grok";
 import { sizeLine } from "./item-dimensions";
 import { previewModel } from "./preview";
 import { assets, db } from "./remote";
@@ -23,7 +24,8 @@ import { uploadModel } from "./usdz";
 // Read per job so prompt edits apply without restarting the server.
 const PROMPT_FILE = Bun.file(join(import.meta.dir, "model-prompt.md"));
 const LOOK_PROMPT_FILE = Bun.file(join(import.meta.dir, "look-prompt.md"));
-for (const file of [PROMPT_FILE, LOOK_PROMPT_FILE])
+const MODEL_TOOLS = Bun.file(join(import.meta.dir, "model-tools.py"));
+for (const file of [PROMPT_FILE, LOOK_PROMPT_FILE, MODEL_TOOLS])
   if (!(await file.exists())) throw new Error(`missing ${file.name}`);
 // Shared so each run doesn't re-download numpy/trimesh. Under a temp folder, the only place outside its work folder
 // Grok's sandbox lets it write; Codex's sandbox gets write access to it with --add-dir.
@@ -37,6 +39,25 @@ const otherShapes = (item: CatalogItem) => {
   return [...new Set(item.variants.flatMap((v) => (v.shape && v.shape !== own ? [v.shape] : [])))];
 };
 
+function guidance(item: CatalogItem) {
+  switch (item.category) {
+    case "sofa":
+    case "chair":
+      return "Match seat count, chaise side and depth, arm and back profile. For reversible layouts follow the main photo. Use thick rounded cushions and connected upholstery. Exclude throw pillows. Backs run along -Z.";
+    case "storage":
+      return "Match shelves, doors, drawers and dividers at the pictured heights. For open shelving each shelf must remain accessible from the front. For open corner units, put back panels along the two walls and leave the front edge open. Use each tier’s labeled spans along both walls. Size the overall box to their maxima, including overhangs beyond the base.";
+    case "table":
+    case "desk":
+      return "Match the tabletop outline, edge thickness, supports, leg clearance and drawer placement in the closed position.";
+    case "bed":
+      return "Match the frame, headboard and footboard, with the headboard at -Z. Exclude bedding and any mattress sold separately.";
+    case "decor":
+      return "For printed artwork, crop and rectify the clearest photo with Pillow and texture each front panel with its own portion. Preserve frame depth and panel spacing.";
+    default:
+      return "Preserve the distinctive outline, supports and visible pattern in the normal resting position.";
+  }
+}
+
 async function prompt(item: CatalogItem, photos: string[]) {
   const own = item.variants.find((v) => v.id === item.variant);
   const shapes = otherShapes(item);
@@ -45,12 +66,13 @@ async function prompt(item: CatalogItem, photos: string[]) {
     .replace("{{category}}", item.category)
     .replace("{{size}}", sizeLine(item.dimensions ?? item.partialDimensions, item.dimensionsNote))
     .replace("{{summary}}", item.summary)
-    .replace("{{photos}}", photos.map((p, i) => `${i + 1}. ${p}`).join("\n"))
+    .replace("{{guidance}}", guidance(item))
+    .replace("{{main}}", photos[0]!)
     .replace(
       "{{shapes}}",
       shapes.length
-        ? `The photos show the listing's own ${item.variantLabel} "${own?.name}". It also sells these sizes or configurations, which go in \`dimensions.json\`'s \`shapes\` (step 1):\n\n${shapes.map((s) => `- ${s}`).join("\n")}`
-        : "The listing sells one size; leave `shapes` empty.",
+        ? `Model the pictured ${item.variantLabel} "${own?.name}". For each other configuration below use its exact name as a key in shapes with { "width": number, "height": number, "depth": number, "scaled": boolean }. Use chart then name, keeping unspecified depth. Set scaled true only for identical parts and layout with proportions within 10%.\n${shapes.map((s) => `- ${s}`).join("\n")}`
+        : "",
     );
 }
 
@@ -151,14 +173,38 @@ export async function runCodex(work: string, photos: string[], prompt: string, e
   await expectOutputs(work, expect, `codex (exit ${code})`, code === 0 ? null : err || out);
 }
 
-async function runGrok(work: string, prompt: string, effort: "low" | "medium") {
+async function runGrok(
+  work: string,
+  photos: string[],
+  prompt: string,
+  effort: "low" | "medium",
+  log: (line: string) => void,
+) {
+  const start = performance.now();
+  if (!photos.length) throw new Error("Missing model photos");
+  await Bun.write(join(work, "model-tools.py"), MODEL_TOOLS);
+  const proc = Bun.spawn(["uv", "run", "model-tools.py", ...photos], {
+    cwd: work,
+    env: { ...process.env, UV_CACHE_DIR: UV_CACHE },
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const [status, stderr] = await tracked(
+    proc,
+    Promise.all([proc.exited, new Response(proc.stderr).text()]),
+  );
+  if (status !== 0) throw new Error(`Gallery preparation failed: ${stderr.slice(-600)}`);
+
   const { ok, code, message } = await grok(work, prompt, {
     effort,
     env: { UV_CACHE_DIR: UV_CACHE },
   });
+  log(
+    `grok: ${GROK_MODEL} ${effort} fast, ${Math.round((performance.now() - start) / 1000)}s in ${work}`,
+  );
   await expectOutputs(
     work,
-    ["model.glb", "build.py", "dimensions.json"],
+    ["model.glb", "build.py", "dimensions.json", "preview.png"],
     `grok (exit ${code})`,
     ok ? null : message,
   );
@@ -179,7 +225,8 @@ export async function generateModel(
       log,
     );
   log(`grok: modeling ${item.id} from ${photos.length} photo(s) in ${work}`);
-  await runGrok(work, await prompt(item, photos), "medium");
+  const effort = item.model ? "medium" : "low";
+  await runGrok(work, photos, await prompt(item, photos), effort, log);
   const { swatch, shapes, ...size } = await readBuilt(
     join(work, "dimensions.json"),
     otherShapes(item),
@@ -293,7 +340,7 @@ async function twinOf(item: CatalogItem, look: ItemVariant) {
   return null;
 }
 
-async function lookPrompt(item: CatalogItem, look: ItemVariant, script: boolean, photos: string[]) {
+async function lookPrompt(item: CatalogItem, look: ItemVariant, script: boolean, photo: string) {
   const listed = item.variants.find((v) => v.id === item.variant);
   return (await LOOK_PROMPT_FILE.text())
     .replace("{{name}}", item.name)
@@ -305,15 +352,11 @@ async function lookPrompt(item: CatalogItem, look: ItemVariant, script: boolean,
     .replace("{{look}}", look.name)
     .replace(
       "{{lookSize}}",
-      look.dimensions ? sizeLine(look.dimensions) : "its size is yours to work out (step 1)",
+      look.dimensions ? sizeLine(look.dimensions) : "infer from the target configuration",
     )
-    .replace(
-      "{{script}}",
-      script
-        ? "- `base.py`: the trimesh script that built `base.glb`."
-        : "- No script: `base.glb` came with the listing.",
-    )
-    .replace("{{photos}}", photos.map((p, i) => `${i + 1}. ${p}`).join("\n"));
+    .replace("{{script}}", script ? "For structural changes you may adapt base.py." : "")
+    .replace("{{guidance}}", guidance(item))
+    .replace("{{photo}}", photo);
 }
 
 // `target` is `<item id>/<look id>`.
@@ -344,7 +387,7 @@ export async function generateLook(target: string, log: (line: string) => void =
   await Bun.write(join(work, own), await fetchAsset(assetPath(look.image!)));
   const photos = [own, ...(await collectPhotos(id, work))];
   log(`grok: adapting ${id}'s model to ${look.name} in ${work}`);
-  await runGrok(work, await lookPrompt(item, look, !!script, photos), "low");
+  await runGrok(work, photos, await lookPrompt(item, look, !!script, own), "low", log);
   const built = await readBuilt(join(work, "dimensions.json"));
   const model = await uploadModel(
     `${id}/variants/${lookId}`,
