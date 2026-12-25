@@ -109,7 +109,6 @@ extension Plan {
     // face crossing between two runs; those strictly inside a wall are dropped.
     var corners: [SIMD2<Float>] {
         let rects = walls.map(\.rect)
-        let touches = { (p: SIMD2<Float>, r: [Float]) in p.x >= r[0] && p.x <= r[2] && p.y >= r[1] && p.y <= r[3] }
         let inside = { (p: SIMD2<Float>, r: [Float]) in p.x > r[0] && p.x < r[2] && p.y > r[1] && p.y < r[3] }
         var result: [SIMD2<Float>] = []
         for a in rects {
@@ -117,7 +116,7 @@ extension Plan {
                 for x in [a[0], a[2]] {
                     for z in [b[1], b[3]] {
                         let p = SIMD2(x, z)
-                        if touches(p, a), touches(p, b), !rects.contains(where: { inside(p, $0) }) { result.append(p) }
+                        if Self.contains(a, p), Self.contains(b, p), !rects.contains(where: { inside(p, $0) }) { result.append(p) }
                     }
                 }
             }
