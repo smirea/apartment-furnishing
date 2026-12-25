@@ -283,10 +283,7 @@ export function createViewer(
     windowFrames(cursor, end);
   }
 
-  walls.forEach((wall) => {
-    const h = wall.height ?? CEILING_FT;
-    buildWall({ ...wall, height: h });
-  });
+  walls.forEach(buildWall);
 
   const tvWallFixtures: { mesh: Mesh; x: number }[] = [];
   for (const f of fixtures) {

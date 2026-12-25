@@ -60,7 +60,7 @@
   import type { Attachment } from "svelte/attachments";
   import type { MeasureState, MeasureTool } from "../lib/measure";
   import Configurator, { type ConfigAxis } from "../lib/Configurator.svelte";
-  import { createHistory, type Change, type RecordMode } from "../lib/history";
+  import { createHistory, same, type Change, type RecordMode } from "../lib/history";
   import { createViewer, type Mode, type Selection } from "../lib/scene";
 
   // Living room, clear of the island and the column.
@@ -385,7 +385,7 @@
     url: item.url,
     facts: [
       [
-        money(item),
+        formatPrice(item.price, item.currency),
         item.brand,
         item.variants.length > 1 ? plural(item.variants.length, lookNoun(item.variantLabel)) : null,
       ]
@@ -932,10 +932,8 @@
     });
   }
   const inches = (n: number) => `${Math.round(n * 10) / 10}"`;
-  const money = (item: CatalogItem) =>
-    item.price === null
-      ? null
-      : item.price.toLocaleString("en-US", { style: "currency", currency: item.currency });
+  const formatPrice = (price: number | null, currency: string) =>
+    price === null ? null : price.toLocaleString("en-US", { style: "currency", currency });
 
   // An import that finishes after the plan switched layouts lands in the layout it was pasted in, saved straight away
   // since that room isn't on screen.
@@ -1106,8 +1104,6 @@
     const look = variantOf(c);
     return look.texture?.map ?? look.image;
   };
-  const formatPrice = (price: number | null, currency: string) =>
-    price === null ? null : price.toLocaleString("en-US", { style: "currency", currency });
   // The layout saved the size with the price it had then; the listing's current price wins.
   const carpetPrice = (c: CarpetEntry) =>
     formatPrice(
@@ -1194,7 +1190,6 @@
       : null;
   const setStars = (update: (list: Star[]) => Star[], at = layout) =>
     queryClient.setQueryData<Star[]>(["stars", at], (list) => list && update(list));
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   function followItemStars(next: Placement[]) {
     setStars((list) => {
       const moved = list.map((s): Star => {
@@ -1486,38 +1481,38 @@
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["carpets"] }),
   }));
 
-  const importMutation = createMutation(() => ({
-    mutationFn: (url: string) =>
-      api<CatalogItem>("/api/catalog/import", { method: "POST", body: JSON.stringify({ url }) }),
-    onMutate: () => ({ at: layout }),
-    onSuccess: async (item: CatalogItem, url: string, { at }: { at: string | null }) => {
-      importUrls.furniture = "";
-      await queryClient.invalidateQueries({ queryKey: ["catalog"] });
-      const fixture = fixtureCategories.get(item.category);
-      if (!fixture) {
-        // Codex can read a product as wall-mounted, which lists it under Wall.
-        if (item.mount === "wall") open.wall = true;
-        return addToRoom(item.id, at, pastedLook(item, url));
-      }
-      // The server made it the fixture's pick.
-      open[fixture] = true;
-      await queryClient.invalidateQueries({ queryKey: ["fixtures"] });
-    },
-  }));
-  // Whatever is pasted in the Wall panel hangs on a wall.
-  const wallImport = createMutation(() => ({
-    mutationFn: (url: string) =>
-      api<CatalogItem>("/api/catalog/import", {
-        method: "POST",
-        body: JSON.stringify({ url, mount: "wall" }),
-      }),
-    onMutate: () => ({ at: layout }),
-    onSuccess: async (item: CatalogItem, url: string, { at }: { at: string | null }) => {
-      importUrls.wall = "";
-      await queryClient.invalidateQueries({ queryKey: ["catalog"] });
-      await addToRoom(item.id, at, pastedLook(item, url));
-    },
-  }));
+  // Imports a product link into the catalog. Whatever is pasted in the Wall panel hangs on a wall.
+  const catalogImport = (
+    section: "furniture" | "wall",
+    place: (item: CatalogItem, url: string, at: string | null) => Promise<unknown>,
+  ) =>
+    createMutation(() => ({
+      mutationFn: (url: string) =>
+        api<CatalogItem>("/api/catalog/import", {
+          method: "POST",
+          body: JSON.stringify({ url, mount: section === "wall" ? "wall" : undefined }),
+        }),
+      onMutate: () => ({ at: layout }),
+      onSuccess: async (item: CatalogItem, url: string, { at }: { at: string | null }) => {
+        importUrls[section] = "";
+        await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+        await place(item, url, at);
+      },
+    }));
+  const importMutation = catalogImport("furniture", async (item, url, at) => {
+    const fixture = fixtureCategories.get(item.category);
+    if (!fixture) {
+      // Codex can read a product as wall-mounted, which lists it under Wall.
+      if (item.mount === "wall") open.wall = true;
+      return addToRoom(item.id, at, pastedLook(item, url));
+    }
+    // The server made it the fixture's pick.
+    open[fixture] = true;
+    await queryClient.invalidateQueries({ queryKey: ["fixtures"] });
+  });
+  const wallImport = catalogImport("wall", (item, url, at) =>
+    addToRoom(item.id, at, pastedLook(item, url)),
+  );
 
   // The item rebuilds under its new mount, and every copy in this room settles again as it loads: off a wall onto the
   // floor, or onto the nearest wall.
@@ -2387,7 +2382,7 @@
         {@const placement = card.placement}
         {@const fixture = card.fixture}
         {@const look = lookOf(item, placement)}
-        {@const price = look ? formatPrice(look.price, item.currency) : money(item)}
+        {@const price = look ? formatPrice(look.price, item.currency) : formatPrice(item.price, item.currency)}
         {@const image = look?.image ?? item.image}
         {@const lookJobs = Object.values(item.lookJobs)}
         {@const lookFailures = lookJobs.filter((job) => job.state === "failed")}
@@ -2660,9 +2655,7 @@
 
 {#snippet textureFacts(t: WallTextureEntry)}
   <span>
-    {t.price === null
-      ? "No price"
-      : t.price.toLocaleString("en-US", { style: "currency", currency: t.currency })}
+    {formatPrice(t.price, t.currency) ?? "No price"}
     {#if t.panelsPerPack > 1}for {t.panelsPerPack} panels{/if}{#if t.brand}
       · {t.brand}{/if}
   </span>
@@ -2935,7 +2928,8 @@
     background: rgb(0 0 0 / 0.45);
   }
 
-  .swatch.busy::before {
+  .swatch.busy::before,
+  .tile.busy .face::before {
     content: "";
     position: absolute;
     z-index: 1;
@@ -3006,14 +3000,7 @@
   }
 
   .tile.busy .face::before {
-    content: "";
-    position: absolute;
-    z-index: 1;
     inset: 35%;
-    border: 2px solid #fff;
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
   }
 
   .tile .add {
@@ -3555,11 +3542,7 @@
     max-width: 100%;
     min-height: 0;
     overflow-y: auto;
-    padding: 1rem;
-    border: 1px solid var(--app-border);
-    border-radius: 0.5rem;
     background: color-mix(in srgb, var(--app-panel) 94%, transparent);
-    color: var(--app-panel-text);
     font-size: 0.85rem;
   }
 

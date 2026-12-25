@@ -11,7 +11,7 @@ export type RecordMode = "new" | "coalesce" | "settled";
 
 type Step<V> = Map<string, { before: V | null; after: V | null }> & { coalescing?: boolean };
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function createHistory<V>() {
   let undone: Step<V>[] = [];
