@@ -12,6 +12,7 @@ import {
   isTvPlacement,
   looksToBuild,
   lookTarget,
+  type Job,
   remount,
   TV_PLACEMENTS,
   type CatalogEntry,
@@ -124,6 +125,20 @@ async function serveAsset(request: Request, key: string) {
   return new Response(object.body, { headers });
 }
 
+// The build job of each of a product's looks that has one, by look id.
+const variantJobs = (
+  jobs: Map<string, Job>,
+  id: string,
+  variants: { id: string }[],
+  target: (id: string, variantId: string) => string,
+) =>
+  Object.fromEntries(
+    variants.flatMap((v) => {
+      const job = jobs.get(target(id, v.id));
+      return job ? [[v.id, job]] : [];
+    }),
+  );
+
 const api = router({
   "/api/status": () => Response.json({ ok: true, now: new Date().toISOString() }),
   "/api/layouts": {
@@ -172,12 +187,7 @@ const api = router({
             // Only clients see drafts. Variant builders always read the final catalog model.
             model: item.model ?? jobs.get(item.id)?.preview ?? null,
             modelJob: jobs.get(item.id) ?? null,
-            lookJobs: Object.fromEntries(
-              item.variants.flatMap((v) => {
-                const job = jobs.get(lookTarget(item.id, v.id));
-                return job ? [[v.id, job]] : [];
-              }),
-            ),
+            lookJobs: variantJobs(jobs, item.id, item.variants, lookTarget),
             grouping: !item.group && importing,
           })),
       );
@@ -213,26 +223,22 @@ const api = router({
       // The Wall panel hangs whatever it imports on a wall.
       if (mount !== undefined && mount !== "wall")
         return Response.json({ error: "Expected mount: wall, or none" }, { status: 400 });
-      try {
-        const layout = await layoutOf(request);
-        let item = await catalog.read(
-          (await findImported("item", url)) ??
-            (await runImport("importItem", url, null, mount ?? null)),
-        );
-        if (mount && item.mount !== mount) {
-          item = remount(item, mount);
-          await catalog.put(item);
-        }
-        await unhide(layout, "item", item.id);
-        if (!item.model) await startBuild("buildModel", item.id);
-        // A product that has a fixture, like a bed or curtains, becomes that fixture's pick instead of furniture to place,
-        // whichever panel its link was pasted in.
-        const fixture = itemFixtureFor(item.category);
-        if (fixture) await selectOption(fixture, item.id, layout);
-        return Response.json(item);
-      } catch (error) {
-        return failure(error);
+      const layout = await layoutOf(request);
+      let item = await catalog.read(
+        (await findImported("item", url)) ??
+          (await runImport("importItem", url, null, mount ?? null)),
+      );
+      if (mount && item.mount !== mount) {
+        item = remount(item, mount);
+        await catalog.put(item);
       }
+      await unhide(layout, "item", item.id);
+      if (!item.model) await startBuild("buildModel", item.id);
+      // A product that has a fixture, like a bed or curtains, becomes that fixture's pick instead of furniture to place,
+      // whichever panel its link was pasted in.
+      const fixture = itemFixtureFor(item.category);
+      if (fixture) await selectOption(fixture, item.id, layout);
+      return Response.json(item);
     },
   },
   // After /import, which the :id pattern would match too.
@@ -285,27 +291,23 @@ const api = router({
       const { url } = await body<{ url: unknown }>(request);
       if (!productUrl(url))
         return Response.json({ error: "Paste a rug product URL" }, { status: 400 });
-      try {
-        const layout = await layoutOf(request);
-        const carpet = await carpets.read(
-          (await findImported("carpet", url)) ?? (await runImport("importCarpet", url)),
-        );
-        await unhide(layout, "carpet", carpet.id);
-        await drawLooks(carpet);
-        // Pasting a rug lays it in the middle of the living room, unless it is on this layout's floor already.
-        const state = (await carpetStates(layout)).get(carpet.id);
-        if (!state?.placement) {
-          const size = state?.size ?? carpet.size;
-          await putCarpetState(layout, carpet.id, {
-            variant: state?.variant ?? carpet.variant,
-            size,
-            placement: carpetSpawn(size, plan),
-          });
-        }
-        return Response.json(await carpetEntry(carpet.id, layout));
-      } catch (error) {
-        return failure(error);
+      const layout = await layoutOf(request);
+      const carpet = await carpets.read(
+        (await findImported("carpet", url)) ?? (await runImport("importCarpet", url)),
+      );
+      await unhide(layout, "carpet", carpet.id);
+      await drawLooks(carpet);
+      // Pasting a rug lays it in the middle of the living room, unless it is on this layout's floor already.
+      const state = (await carpetStates(layout)).get(carpet.id);
+      if (!state?.placement) {
+        const size = state?.size ?? carpet.size;
+        await putCarpetState(layout, carpet.id, {
+          variant: state?.variant ?? carpet.variant,
+          size,
+          placement: carpetSpawn(size, plan),
+        });
       }
+      return Response.json(await carpetEntry(carpet.id, layout));
     },
   },
   "/api/carpets/:id": {
@@ -313,17 +315,13 @@ const api = router({
       const { id } = request.params as { id: string };
       if (!(await carpets.get(id)))
         return Response.json({ error: `No carpet ${id}` }, { status: 404 });
-      try {
-        const layout = await layoutOf(request);
-        await updateCarpet(
-          id,
-          await body<{ variant: unknown; size: unknown; placement: unknown }>(request),
-          layout,
-        );
-        return Response.json(await carpetEntry(id, layout));
-      } catch (error) {
-        return failure(error);
-      }
+      const layout = await layoutOf(request);
+      await updateCarpet(
+        id,
+        await body<{ variant: unknown; size: unknown; placement: unknown }>(request),
+        layout,
+      );
+      return Response.json(await carpetEntry(id, layout));
     },
     DELETE: async (request) => {
       const { id } = request.params as { id: string };
@@ -361,13 +359,9 @@ const api = router({
       const { selected } = await body<{ selected: unknown }>(request);
       if (selected !== null && typeof selected !== "string")
         return Response.json({ error: "Expected selected: an option id or null" }, { status: 400 });
-      try {
-        const layout = await layoutOf(request);
-        await selectOption(key, selected, layout);
-        return Response.json(await readFixture(key, layout));
-      } catch (error) {
-        return failure(error);
-      }
+      const layout = await layoutOf(request);
+      await selectOption(key, selected, layout);
+      return Response.json(await readFixture(key, layout));
     },
   },
   "/api/fixtures/:key/import": {
@@ -376,39 +370,27 @@ const api = router({
       if (!isFixtureKey(key)) return unknownFixture(key);
       const { url } = await body<{ url: unknown }>(request);
       if (!productUrl(url)) return Response.json({ error: "Paste a product URL" }, { status: 400 });
-      try {
-        const layout = await layoutOf(request);
-        await importOption(key, url, layout);
-        return Response.json(await readFixture(key, layout));
-      } catch (error) {
-        return failure(error);
-      }
+      const layout = await layoutOf(request);
+      await importOption(key, url, layout);
+      return Response.json(await readFixture(key, layout));
     },
   },
   "/api/fixtures/:key/options/:id/build": {
     POST: async (request) => {
       const { key, id } = request.params as { key: string; id: string };
       if (!isFixtureKey(key)) return unknownFixture(key);
-      try {
-        const layout = await layoutOf(request);
-        await buildOption(key, id, layout);
-        return Response.json(await readFixture(key, layout));
-      } catch (error) {
-        return failure(error);
-      }
+      const layout = await layoutOf(request);
+      await buildOption(key, id, layout);
+      return Response.json(await readFixture(key, layout));
     },
   },
   "/api/fixtures/:key/options/:id": {
     DELETE: async (request) => {
       const { key, id } = request.params as { key: string; id: string };
       if (!isFixtureKey(key)) return unknownFixture(key);
-      try {
-        const layout = await layoutOf(request);
-        await removeOption(key, id, layout);
-        return Response.json(await readFixture(key, layout));
-      } catch (error) {
-        return failure(error);
-      }
+      const layout = await layoutOf(request);
+      await removeOption(key, id, layout);
+      return Response.json(await readFixture(key, layout));
     },
   },
   // The TV's hand-set size and mount; picking an imported TV goes through /api/fixtures/tv.
@@ -460,26 +442,18 @@ const api = router({
           },
           { status: 400 },
         );
-      try {
-        const layout = await layoutOf(request);
-        await saveCurtains(
-          { ...(state !== undefined && { state }), ...(look !== undefined && { look }) },
-          layout,
-        );
-        return Response.json(await readFixture("curtains", layout));
-      } catch (error) {
-        return failure(error);
-      }
+      const layout = await layoutOf(request);
+      await saveCurtains(
+        { ...(state !== undefined && { state }), ...(look !== undefined && { look }) },
+        layout,
+      );
+      return Response.json(await readFixture("curtains", layout));
     },
   },
   "/api/stars": {
     GET: async (request) => Response.json(await listStars(await layoutOf(request))),
     POST: async (request) => {
-      try {
-        return Response.json(await putStar(await body(request), await layoutOf(request)));
-      } catch (error) {
-        return failure(error);
-      }
+      return Response.json(await putStar(await body(request), await layoutOf(request)));
     },
   },
   "/api/stars/:id": {
@@ -592,12 +566,7 @@ async function carpetEntries(layout: string): Promise<CarpetEntry[]> {
         variant: savedLook(c, state?.variant ?? c.variant).id,
         size: state?.size ?? c.size,
         placement: state?.placement ?? null,
-        textureJobs: Object.fromEntries(
-          c.variants.flatMap((v) => {
-            const job = jobs.get(textureTarget(c.id, v.id));
-            return job ? [[v.id, job]] : [];
-          }),
-        ),
+        textureJobs: variantJobs(jobs, c.id, c.variants, textureTarget),
       };
     });
 }

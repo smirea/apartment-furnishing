@@ -108,6 +108,16 @@ const money = (price: number | null, currency: string) =>
   price === null ? null : price.toLocaleString("en-US", { style: "currency", currency });
 const facts = (...parts: (string | null | false)[]) => parts.filter(Boolean).join(" · ");
 
+// How a fixture picked from the furniture catalog takes a pasted link.
+const catalogImport = (category: string, mount?: "wall"): Pick<Source, "import" | "owns"> => ({
+  import: async (url) => {
+    const item = await catalog.read(await runImport("importItem", url, category, mount));
+    if (!item.model) await startBuild("buildModel", item.id);
+    return item.id;
+  },
+  owns: async (id) => (await catalog.get(id))?.category === category,
+});
+
 function itemSource(key: FixtureKey, category: string, spot: WallSpot): Source {
   const option = (item: CatalogItem, job: Job | null): FixtureOption => {
     const d = item.dimensions;
@@ -141,12 +151,7 @@ function itemSource(key: FixtureKey, category: string, spot: WallSpot): Source {
         .map((item) => option(item, jobs.get(item.id) ?? null));
     },
     ...stored(key),
-    import: async (url) => {
-      const item = await catalog.read(await runImport("importItem", url, category));
-      if (!item.model) await startBuild("buildModel", item.id);
-      return item.id;
-    },
-    owns: async (id) => (await catalog.get(id))?.category === category,
+    ...catalogImport(category),
     build: async (id) => void (await startBuild("buildModel", (await catalog.read(id)).id)),
   };
 }
@@ -324,12 +329,8 @@ function curtainSource(key: FixtureKey, category: string): Source {
       await picksOf(layout).patch({ [key]: id });
       if (id !== before) await curtainsOf(layout).patch({ look: null });
     },
-    import: async (url) => {
-      const item = await catalog.read(await runImport("importItem", url, category, "wall"));
-      if (!item.model) await startBuild("buildModel", item.id);
-      return item.id;
-    },
-    owns: async (id) => (await catalog.get(id))?.category === category,
+    // Curtains hang on a wall, so the runner reads the listing as wall mounted.
+    ...catalogImport(category, "wall"),
     extra: async (layout) => ({ curtains: await readCurtains(layout) }),
   };
 }
