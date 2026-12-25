@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Searches rotated L sectionals (main run + left return) for the most seats that watch a wall-mounted 98" TV comfortably.
 import {
+	angleBetween,
 	evaluate,
 	pieces,
 	polyCircleDist,
@@ -13,7 +14,6 @@ import {
 } from './model.ts';
 
 const TVYS = (process.env.TVY ?? '48,54,60,66').split(',').map(Number);
-let TVY = 0;
 const { screenW } = tvSize(98);
 const CORNER = !!process.env.CORNER;
 // Corner TV: 98" on a corner console across the south-east corner, facing north-west.
@@ -23,10 +23,6 @@ const cornerTv = {
 	r: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
 };
 
-const ang = (u: { x: number; y: number }, v: { x: number; y: number }) =>
-	(Math.acos(Math.max(-1, Math.min(1, (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y))))) *
-		180) /
-	Math.PI;
 type Hit = { sofa: Seating; ok: number; worst: number; minW: number; seats: number; ty: number };
 const hits: Hit[] = [];
 for (const ty of TVYS)
@@ -55,14 +51,13 @@ for (const ty of TVYS)
 								if (pts.some(p => p.x > 155 && p.y > 105)) continue;
 								if (pts.some(p => p.x < 30 && p.y > 141)) continue;
 								if (pieces(sofa).some(p => polyCircleDist(p.poly, ROOM.column) < 3)) continue;
-								TVY = ty;
-								const C = CORNER ? cornerTv.c : { x: 194, y: TVY };
+								const C = CORNER ? cornerTv.c : { x: 194, y: ty };
 								const Lp = CORNER
 									? { x: C.x - (cornerTv.r.x * screenW) / 2, y: C.y - (cornerTv.r.y * screenW) / 2 }
-									: { x: 194, y: TVY + screenW / 2 };
+									: { x: 194, y: ty + screenW / 2 };
 								const Rp = CORNER
 									? { x: C.x + (cornerTv.r.x * screenW) / 2, y: C.y + (cornerTv.r.y * screenW) / 2 }
-									: { x: 194, y: TVY - screenW / 2 };
+									: { x: 194, y: ty - screenW / 2 };
 								const N = CORNER ? cornerTv.n : { x: -1, y: 0 };
 								const ss = seatsOf(sofa);
 								if (
@@ -78,9 +73,9 @@ for (const ty of TVYS)
 									minW = Infinity;
 								for (const s of ss) {
 									const toC = { x: C.x - s.eye.x, y: C.y - s.eye.y };
-									const fov = ang({ x: Lp.x - s.eye.x, y: Lp.y - s.eye.y }, { x: Rp.x - s.eye.x, y: Rp.y - s.eye.y });
-									const off = ang(N, { x: -toC.x, y: -toC.y });
-									const turn = ang(s.facing, toC);
+									const fov = angleBetween({ x: Lp.x - s.eye.x, y: Lp.y - s.eye.y }, { x: Rp.x - s.eye.x, y: Rp.y - s.eye.y });
+									const off = angleBetween(N, { x: -toC.x, y: -toC.y });
+									const turn = angleBetween(s.facing, toC);
 									if (fov >= 26 && fov <= 46 && off <= 30 && turn <= 35) ok += 2;
 									else if (fov >= 20 && fov <= 50 && off <= 45 && turn <= 50) ok += 1;
 									worst = Math.max(worst, turn);

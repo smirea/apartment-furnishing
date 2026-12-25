@@ -93,7 +93,7 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
 const deg = (r: number) => (r * 180) / Math.PI;
 const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
 const len = (a: Vec) => Math.hypot(a.x, a.y);
-const angleBetween = (a: Vec, b: Vec) =>
+export const angleBetween = (a: Vec, b: Vec) =>
 	deg(Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.y * b.y) / (len(a) * len(b) || 1)))));
 
 export function frame(c: Base) {
@@ -469,6 +469,22 @@ function edt1d(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: Fl
 	}
 }
 
+function fillPoly(grid: Uint8Array, poly: Poly) {
+	const xs = poly.map(p => p.x),
+		ys = poly.map(p => p.y);
+	for (
+		let y = Math.max(0, Math.floor(Math.min(...ys) - G.y0));
+		y < Math.min(GH, Math.ceil(Math.max(...ys) - G.y0));
+		y++
+	)
+		for (
+			let x = Math.max(0, Math.floor(Math.min(...xs) - G.x0));
+			x < Math.min(GW, Math.ceil(Math.max(...xs) - G.x0));
+			x++
+		)
+			if (inside({ x: x + G.x0 + 0.5, y: y + G.y0 + 0.5 }, poly)) grid[y * GW + x] = 1;
+}
+
 function clearanceGrid(solids: Poly[], door = true) {
 	const blocked = new Uint8Array(GW * GH).fill(1);
 	const mark = (r: Rect, val: 0 | 1) => {
@@ -482,22 +498,7 @@ function clearanceGrid(solids: Poly[], door = true) {
 	for (const r of domain(door)) mark(r, 0);
 	for (const r of fixedBlocks(door)) mark(r, 1);
 	const col = ROOM.column;
-	const all = [...solids];
-	for (const poly of all) {
-		const xs = poly.map(p => p.x),
-			ys = poly.map(p => p.y);
-		for (
-			let y = Math.max(0, Math.floor(Math.min(...ys) - G.y0));
-			y < Math.min(GH, Math.ceil(Math.max(...ys) - G.y0));
-			y++
-		)
-			for (
-				let x = Math.max(0, Math.floor(Math.min(...xs) - G.x0));
-				x < Math.min(GW, Math.ceil(Math.max(...xs) - G.x0));
-				x++
-			)
-				if (inside({ x: x + G.x0 + 0.5, y: y + G.y0 + 0.5 }, poly)) blocked[y * GW + x] = 1;
-	}
+	for (const poly of solids) fillPoly(blocked, poly);
 	for (let y = 0; y < 45; y++)
 		for (let x = 0; x < 140; x++) {
 			const cx = x + G.x0 + 0.5,
@@ -769,21 +770,6 @@ function findPockets(ctx: {
 }) {
 	const { r, val } = ctx;
 	const used = new Uint8Array(GW * GH);
-	const fill = (poly: Poly) => {
-		const xs = poly.map(p => p.x),
-			ys = poly.map(p => p.y);
-		for (
-			let y = Math.max(0, Math.floor(Math.min(...ys) - G.y0));
-			y < Math.min(GH, Math.ceil(Math.max(...ys) - G.y0));
-			y++
-		)
-			for (
-				let x = Math.max(0, Math.floor(Math.min(...xs) - G.x0));
-				x < Math.min(GW, Math.ceil(Math.max(...xs) - G.x0));
-				x++
-			)
-				if (inside({ x: x + G.x0 + 0.5, y: y + G.y0 + 0.5 }, poly)) used[y * GW + x] = 1;
-	};
 	const disk = (i: number, rad: number) => {
 		const cx = i % GW,
 			cy = Math.floor(i / GW);
@@ -795,7 +781,7 @@ function findPockets(ctx: {
 					if (x >= 0 && y >= 0 && x < GW && y < GH) used[y * GW + x] = 1;
 				}
 	};
-	for (const s of ctx.seats) if (s.legroom) fill(s.legroom);
+	for (const s of ctx.seats) if (s.legroom) fillPoly(used, s.legroom);
 	const targets: Vec[] = ctx.seats.map(s => s.front);
 	for (const d of ctx.dinings)
 		for (const ch of diningChairs(d)) {
@@ -803,20 +789,20 @@ function findPockets(ctx: {
 				x: ch.edge.x + ch.side.x * a + ch.out.x * k,
 				y: ch.edge.y + ch.side.y * a + ch.out.y * k,
 			});
-			fill([at(-CHAIR.w / 2, 0), at(CHAIR.w / 2, 0), at(CHAIR.w / 2, CHAIR.comfy), at(-CHAIR.w / 2, CHAIR.comfy)]);
+			fillPoly(used, [at(-CHAIR.w / 2, 0), at(CHAIR.w / 2, 0), at(CHAIR.w / 2, CHAIR.comfy), at(-CHAIR.w / 2, CHAIR.comfy)]);
 			targets.push(at(0, 30));
 		}
 	for (const c of ctx.chairs) {
 		const F = frame(c);
-		fill(F.rect(-c.size / 2, c.size / 2, c.size / 2, c.size / 2 + 18));
+		fillPoly(used, F.rect(-c.size / 2, c.size / 2, c.size / 2, c.size / 2 + 18));
 		targets.push(F.pt(0, c.size / 2 + 12));
 	}
 	for (const t of ctx.coffees) {
 		const F = frame(t);
-		fill(F.rect(-t.w / 2 - 18, -t.d / 2 - 18, t.w / 2 + 18, t.d / 2 + 18));
+		fillPoly(used, F.rect(-t.w / 2 - 18, -t.d / 2 - 18, t.w / 2 + 18, t.d / 2 + 18));
 	}
 	if (ctx.tvInfo && ctx.seats.length) {
-		fill(hull([...ctx.seats.map(s => s.eye), ctx.tvInfo.left, ctx.tvInfo.right]));
+		fillPoly(used, hull([...ctx.seats.map(s => s.eye), ctx.tvInfo.left, ctx.tvInfo.right]));
 		targets.push({
 			x: ctx.tvInfo.center.x + ctx.tvInfo.normal.x * 24,
 			y: ctx.tvInfo.center.y + ctx.tvInfo.normal.y * 24,

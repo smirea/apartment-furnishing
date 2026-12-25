@@ -3,18 +3,12 @@
 // and council rounds, and the earlier studies. Also writes the two pages it frames that nothing else builds:
 // picks.html and panel-rounds.html.
 import { join } from 'node:path';
-import { card, compactGallery, PAGE_CSS, THEME_CSS } from './build.ts';
+import { card, compactGallery, PAGE_CSS, pick, THEME_CSS } from './build.ts';
 import { LAYOUTS } from './layouts.ts';
 import type { Layout } from './model.ts';
 
 const dir = import.meta.dir;
 const esc = (s: string) => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
-const byId = (id: string) => {
-	const l = LAYOUTS.find(x => x.id === id);
-	if (!l) throw new Error(`unknown layout ${id}`);
-	return l;
-};
-
 // The builder and gallery embed the layouts, so rebuild them first or the hub frames stale copies.
 const built = Bun.spawnSync([join(dir, 'build.ts')], { stdout: 'inherit', stderr: 'inherit' });
 if (built.exitCode !== 0) throw new Error('build.ts failed');
@@ -22,7 +16,7 @@ if (built.exitCode !== 0) throw new Error('build.ts failed');
 const THEME = `<style>${THEME_CSS}body{padding:12px}</style>`;
 await Bun.write(
 	join(dir, 'picks.html'),
-	compactGallery([byId('N1'), byId('H2'), byId('G2')]).replace('</head>', `${THEME}</head>`),
+	compactGallery(pick(['N1', 'H2', 'G2'])).replace('</head>', `${THEME}</head>`),
 );
 
 type PanelScores = {
@@ -67,10 +61,7 @@ const panelRows = panel
 await Bun.write(
 	join(dir, 'panel-rounds.html'),
 	`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panel rounds</title><style>
-:root{--background:#f6f4ef;--foreground:#1d1d1b;--muted-foreground:#6d6a62;--border:#d9d5cb;--card:#fff;--success:#2f7d4a;--warning:#b5651d;--destructive:#b3261e}
-@media (prefers-color-scheme:dark){:root{--background:#161614;--foreground:#ecebe6;--muted-foreground:#a29f96;--border:#37352f;--card:#1f1f1c;--success:#5cb27a;--warning:#e09a50;--destructive:#ef6b62}}
-body{margin:0;background:var(--background)}
-${PAGE_CSS}
+${THEME_CSS}${PAGE_CSS}
 .wrap{max-width:1200px;margin:0 auto;padding:16px}.round{margin:0 0 28px}.muted{color:var(--muted-foreground)}
 table.council{width:100%;border-collapse:collapse;font-size:13px}table.council th,table.council td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left}
 table.council td.n{text-align:center;font-weight:700}.pass{color:var(--success)}.near{color:var(--warning)}.low{color:var(--destructive)}.scroll{overflow-x:auto}

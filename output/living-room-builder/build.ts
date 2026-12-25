@@ -116,7 +116,7 @@ button{cursor:pointer}button.danger{color:var(--destructive)}
 </div><script type="module">${js}</script></body></html>`;
 }
 
-const pick = (ids: string[]) =>
+export const pick = (ids: string[]) =>
 	ids.length
 		? ids.map(id => {
 				const l = LAYOUTS.find(x => x.id === id);

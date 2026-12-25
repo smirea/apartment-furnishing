@@ -360,7 +360,7 @@ function inside(p, poly) {
   for (let i = 0;i < poly.length; i++) {
     const a = poly[i], b = poly[(i + 1) % poly.length];
     const cr = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-    if (Math.abs(cr) < 0.000000001)
+    if (Math.abs(cr) < 1e-9)
       continue;
     const s = Math.sign(cr);
     if (sign === 0)
@@ -446,6 +446,13 @@ function edt1d(f, n, d, v, z) {
     d[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
   }
 }
+function fillPoly(grid, poly) {
+  const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
+  for (let y = Math.max(0, Math.floor(Math.min(...ys) - G.y0));y < Math.min(GH, Math.ceil(Math.max(...ys) - G.y0)); y++)
+    for (let x = Math.max(0, Math.floor(Math.min(...xs) - G.x0));x < Math.min(GW, Math.ceil(Math.max(...xs) - G.x0)); x++)
+      if (inside({ x: x + G.x0 + 0.5, y: y + G.y0 + 0.5 }, poly))
+        grid[y * GW + x] = 1;
+}
 function clearanceGrid(solids, door = true) {
   const blocked = new Uint8Array(GW * GH).fill(1);
   const mark = (r, val) => {
@@ -461,14 +468,8 @@ function clearanceGrid(solids, door = true) {
   for (const r of fixedBlocks(door))
     mark(r, 1);
   const col = ROOM.column;
-  const all = [...solids];
-  for (const poly of all) {
-    const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
-    for (let y = Math.max(0, Math.floor(Math.min(...ys) - G.y0));y < Math.min(GH, Math.ceil(Math.max(...ys) - G.y0)); y++)
-      for (let x = Math.max(0, Math.floor(Math.min(...xs) - G.x0));x < Math.min(GW, Math.ceil(Math.max(...xs) - G.x0)); x++)
-        if (inside({ x: x + G.x0 + 0.5, y: y + G.y0 + 0.5 }, poly))
-          blocked[y * GW + x] = 1;
-  }
+  for (const poly of solids)
+    fillPoly(blocked, poly);
   for (let y = 0;y < 45; y++)
     for (let x = 0;x < 140; x++) {
       const cx = x + G.x0 + 0.5, cy = y + G.y0 + 0.5;
@@ -684,13 +685,6 @@ function hull(pts) {
 function findPockets(ctx) {
   const { r, val } = ctx;
   const used = new Uint8Array(GW * GH);
-  const fill = (poly) => {
-    const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
-    for (let y = Math.max(0, Math.floor(Math.min(...ys) - G.y0));y < Math.min(GH, Math.ceil(Math.max(...ys) - G.y0)); y++)
-      for (let x = Math.max(0, Math.floor(Math.min(...xs) - G.x0));x < Math.min(GW, Math.ceil(Math.max(...xs) - G.x0)); x++)
-        if (inside({ x: x + G.x0 + 0.5, y: y + G.y0 + 0.5 }, poly))
-          used[y * GW + x] = 1;
-  };
   const disk = (i, rad) => {
     const cx = i % GW, cy = Math.floor(i / GW);
     for (let dy = -rad;dy <= rad; dy++)
@@ -703,7 +697,7 @@ function findPockets(ctx) {
   };
   for (const s of ctx.seats)
     if (s.legroom)
-      fill(s.legroom);
+      fillPoly(used, s.legroom);
   const targets = ctx.seats.map((s) => s.front);
   for (const d of ctx.dinings)
     for (const ch of diningChairs(d)) {
@@ -711,20 +705,20 @@ function findPockets(ctx) {
         x: ch.edge.x + ch.side.x * a + ch.out.x * k,
         y: ch.edge.y + ch.side.y * a + ch.out.y * k
       });
-      fill([at(-CHAIR.w / 2, 0), at(CHAIR.w / 2, 0), at(CHAIR.w / 2, CHAIR.comfy), at(-CHAIR.w / 2, CHAIR.comfy)]);
+      fillPoly(used, [at(-CHAIR.w / 2, 0), at(CHAIR.w / 2, 0), at(CHAIR.w / 2, CHAIR.comfy), at(-CHAIR.w / 2, CHAIR.comfy)]);
       targets.push(at(0, 30));
     }
   for (const c of ctx.chairs) {
     const F = frame(c);
-    fill(F.rect(-c.size / 2, c.size / 2, c.size / 2, c.size / 2 + 18));
+    fillPoly(used, F.rect(-c.size / 2, c.size / 2, c.size / 2, c.size / 2 + 18));
     targets.push(F.pt(0, c.size / 2 + 12));
   }
   for (const t of ctx.coffees) {
     const F = frame(t);
-    fill(F.rect(-t.w / 2 - 18, -t.d / 2 - 18, t.w / 2 + 18, t.d / 2 + 18));
+    fillPoly(used, F.rect(-t.w / 2 - 18, -t.d / 2 - 18, t.w / 2 + 18, t.d / 2 + 18));
   }
   if (ctx.tvInfo && ctx.seats.length) {
-    fill(hull([...ctx.seats.map((s) => s.eye), ctx.tvInfo.left, ctx.tvInfo.right]));
+    fillPoly(used, hull([...ctx.seats.map((s) => s.eye), ctx.tvInfo.left, ctx.tvInfo.right]));
     targets.push({
       x: ctx.tvInfo.center.x + ctx.tvInfo.normal.x * 24,
       y: ctx.tvInfo.center.y + ctx.tvInfo.normal.y * 24
@@ -2401,9 +2395,6 @@ function $(id) {
     throw new Error(`missing #${id}`);
   return el;
 }
-function clone(v) {
-  return JSON.parse(JSON.stringify(v));
-}
 var get = (o, path) => path.split(".").reduce((a, k) => a?.[k], o);
 function set(o, path, v) {
   const ks = path.split(".");
@@ -2413,7 +2404,7 @@ function set(o, path, v) {
   cur[ks.at(-1)] = v;
 }
 var STORE = "living-room-builder:v1";
-var layout = clone(LAYOUTS[0]);
+var layout = structuredClone(LAYOUTS[0]);
 var selected;
 var view = { routes: true, sight: true, openRect: false };
 function loadInitial() {
@@ -2424,7 +2415,7 @@ function loadInitial() {
   }
   const preset = LAYOUTS.find((l) => l.id === hash);
   if (preset) {
-    layout = clone(preset);
+    layout = structuredClone(preset);
     return;
   }
   try {
@@ -2527,7 +2518,7 @@ function act(a) {
   if (a.startsWith("rot"))
     c.rot = ((c.rot + Number(a.slice(3))) % 360 + 360) % 360;
   if (a === "dup") {
-    const n = clone(c);
+    const n = structuredClone(c);
     n.id = uid(c.type);
     n.x += 12;
     n.y -= 12;
@@ -2557,12 +2548,12 @@ function setup() {
   presets.innerHTML = LAYOUTS.map((l) => `<option value="${l.id}">${l.id} · ${l.title}</option>`).join("");
   presets.value = LAYOUTS.some((l) => l.id === layout.id) ? layout.id : "";
   presets.addEventListener("change", () => {
-    layout = clone(LAYOUTS.find((l) => l.id === presets.value));
+    layout = structuredClone(LAYOUTS.find((l) => l.id === presets.value));
     history.replaceState(null, "", `#${layout.id}`);
     selectComp(undefined);
   });
   $("reset").addEventListener("click", () => {
-    layout = clone(LAYOUTS.find((l) => l.id === presets.value) ?? LAYOUTS[0]);
+    layout = structuredClone(LAYOUTS.find((l) => l.id === presets.value) ?? LAYOUTS[0]);
     selectComp(undefined);
   });
   $("copy").addEventListener("click", async () => {
@@ -2587,14 +2578,13 @@ function setup() {
     const k = e.target.dataset["add"];
     if (!k)
       return;
-    const t = clone(TEMPLATES[k]);
+    const t = structuredClone(TEMPLATES[k]);
     const c = { ...t, id: uid(t.type), x: 100, y: 90 };
     layout.components.push(c);
     selectComp(c.id);
   });
   const insp = $("inspector");
   insp.addEventListener("input", onField);
-  insp.addEventListener("change", onField);
   insp.addEventListener("click", (e) => {
     const b = e.target;
     if (b.dataset["act"])

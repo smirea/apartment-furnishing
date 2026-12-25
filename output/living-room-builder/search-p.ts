@@ -14,6 +14,7 @@ import {
 	type Seating,
 	type Tv,
 } from './model.ts';
+import { cornerParts, seatScores } from './search-d.ts';
 
 const room = { balconyDoor: false };
 const POCKET_WEIGHT = Number(process.env.PW ?? 0.35);
@@ -25,12 +26,7 @@ export function score(L: Layout, pockets: boolean) {
 		i => i.level === 'warn' && !i.msg.includes('coffee') && !i.msg.includes('pockets'),
 	).length;
 	const tv = L.components.find((c): c is Tv => c.type === 'tv');
-	const w = (r: string) => (r === 'prime' ? 1 : r === 'good' ? 0.7 : 0.15);
-	const fill = (f: number) => Math.min(1, Math.max(0, (f - 24) / 10));
-	const view = ev.seats.length
-		? ev.seats.reduce((a, s) => a + w(s.rating) * (0.6 + 0.4 * fill(s.fov)), 0) / ev.seats.length
-		: 0;
-	const couch = ev.seats.length < 3 ? 0 : Math.min(1, ev.seats.reduce((a, s) => a + w(s.rating), 0) / 4.5);
+	const { view, couch } = seatScores(ev);
 	const ok = ev.diningSeats.filter(d => d.pull >= 32).length;
 	const dining = ok >= 6 ? 1 : 0;
 	const routes = ev.routes.every(r => r.width >= r.good) ? 1 : ev.routes.every(r => r.width >= r.min) ? 0.6 : 0;
@@ -76,23 +72,7 @@ const tvs = (): { name: string; parts: Component[] }[] => [
 			],
 		})),
 	),
-	{
-		name: 'corner98',
-		parts: [
-			{
-				id: 'console',
-				label: 'Corner console',
-				type: 'console',
-				x: 171.8,
-				y: 28.2,
-				rot: 315,
-				w: 56,
-				d: 18,
-				h: 20,
-			} as Component,
-			{ id: 'tv', label: 'TV', type: 'tv', x: 165.4, y: 34.6, rot: 315, diag: 98, mount: 'stand', center: 48 } as Tv,
-		],
-	},
+	{ name: 'corner98', parts: cornerParts },
 ];
 
 const dinings = (): { name: string; d: Dining }[] => {

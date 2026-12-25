@@ -118,9 +118,6 @@ function $<T extends HTMLElement>(id: string) {
 	if (!el) throw new Error(`missing #${id}`);
 	return el as T;
 }
-function clone<T>(v: T): T {
-	return JSON.parse(JSON.stringify(v));
-}
 const get = (o: any, path: string) => path.split('.').reduce((a, k) => a?.[k], o);
 function set(o: any, path: string, v: unknown) {
 	const ks = path.split('.');
@@ -130,7 +127,7 @@ function set(o: any, path: string, v: unknown) {
 }
 
 const STORE = 'living-room-builder:v1';
-let layout: Layout = clone(LAYOUTS[0]!);
+let layout: Layout = structuredClone(LAYOUTS[0]!);
 let selected: string | undefined;
 const view = { routes: true, sight: true, openRect: false };
 
@@ -142,7 +139,7 @@ function loadInitial() {
 	}
 	const preset = LAYOUTS.find(l => l.id === hash);
 	if (preset) {
-		layout = clone(preset);
+		layout = structuredClone(preset);
 		return;
 	}
 	try {
@@ -257,7 +254,7 @@ function act(a: string) {
 	if (!c) return;
 	if (a.startsWith('rot')) c.rot = (((c.rot + Number(a.slice(3))) % 360) + 360) % 360;
 	if (a === 'dup') {
-		const n = clone(c);
+		const n = structuredClone(c);
 		n.id = uid(c.type);
 		n.x += 12;
 		n.y -= 12;
@@ -289,12 +286,12 @@ function setup() {
 	presets.innerHTML = LAYOUTS.map(l => `<option value="${l.id}">${l.id} · ${l.title}</option>`).join('');
 	presets.value = LAYOUTS.some(l => l.id === layout.id) ? layout.id : '';
 	presets.addEventListener('change', () => {
-		layout = clone(LAYOUTS.find(l => l.id === presets.value)!);
+		layout = structuredClone(LAYOUTS.find(l => l.id === presets.value)!);
 		history.replaceState(null, '', `#${layout.id}`);
 		selectComp(undefined);
 	});
 	$('reset').addEventListener('click', () => {
-		layout = clone(LAYOUTS.find(l => l.id === presets.value) ?? LAYOUTS[0]!);
+		layout = structuredClone(LAYOUTS.find(l => l.id === presets.value) ?? LAYOUTS[0]!);
 		selectComp(undefined);
 	});
 	$('copy').addEventListener('click', async () => {
@@ -320,14 +317,13 @@ function setup() {
 	$('palette').addEventListener('click', e => {
 		const k = (e.target as HTMLElement).dataset['add'];
 		if (!k) return;
-		const t = clone(TEMPLATES[k]!);
+		const t = structuredClone(TEMPLATES[k]!);
 		const c = { ...t, id: uid(t.type), x: 100, y: 90 } as Component;
 		layout.components.push(c);
 		selectComp(c.id);
 	});
 	const insp = $('inspector');
 	insp.addEventListener('input', onField);
-	insp.addEventListener('change', onField);
 	insp.addEventListener('click', e => {
 		const b = e.target as HTMLElement;
 		if (b.dataset['act']) act(b.dataset['act']);

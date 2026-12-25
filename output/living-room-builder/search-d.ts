@@ -11,6 +11,7 @@ import {
 	seatsOf,
 	type Component,
 	type Dining,
+	type Evaluation,
 	type Layout,
 	type Seating,
 	type Tv,
@@ -18,17 +19,39 @@ import {
 
 const W = { tv: 25, couch: 25, dining: 25, routes: 10, space: 15 };
 
-export function rank(L: Layout) {
-	const ev = evaluate(L);
-	const bad = ev.issues.filter(i => i.level === 'bad').length;
-	const warn = ev.issues.filter(i => i.level === 'warn' && !i.msg.includes('coffee')).length;
-	const tv = L.components.find((c): c is Tv => c.type === 'tv');
+// Couch comfort and screen view from an evaluation, each 0 to 1.
+export function seatScores(ev: Evaluation) {
 	const w = (r: string) => (r === 'prime' ? 1 : r === 'good' ? 0.7 : 0.15);
 	const fill = (f: number) => Math.min(1, Math.max(0, (f - 24) / 10));
 	const view = ev.seats.length
 		? ev.seats.reduce((a, s) => a + w(s.rating) * (0.6 + 0.4 * fill(s.fov)), 0) / ev.seats.length
 		: 0;
 	const couch = ev.seats.length < 3 ? 0 : Math.min(1, ev.seats.reduce((a, s) => a + w(s.rating), 0) / 4.5);
+	return { view, couch };
+}
+
+// A 98" TV on a console across the south-east corner.
+export const cornerParts: Component[] = [
+	{
+		id: 'console',
+		label: 'Corner console',
+		type: 'console',
+		x: 171.8,
+		y: 28.2,
+		rot: 315,
+		w: 56,
+		d: 18,
+		h: 20,
+	} as Component,
+	{ id: 'tv', label: 'TV', type: 'tv', x: 165.4, y: 34.6, rot: 315, diag: 98, mount: 'stand', center: 48 } as Tv,
+];
+
+export function rank(L: Layout) {
+	const ev = evaluate(L);
+	const bad = ev.issues.filter(i => i.level === 'bad').length;
+	const warn = ev.issues.filter(i => i.level === 'warn' && !i.msg.includes('coffee')).length;
+	const tv = L.components.find((c): c is Tv => c.type === 'tv');
+	const { view, couch } = seatScores(ev);
 	const okChairs = ev.diningSeats.filter(d => d.pull >= 32).length;
 	const dining = okChairs < 4 ? okChairs / 8 : 0.6 + 0.4 * Math.min(1, (okChairs - 4) / 2);
 	const routes = ev.routes.every(r => r.width >= r.good) ? 1 : ev.routes.every(r => r.width >= r.min) ? 0.6 : 0;
@@ -65,23 +88,7 @@ const tvs = (): { name: string; parts: Component[] }[] => [
 			} as Component,
 		],
 	})),
-	{
-		name: 'corner',
-		parts: [
-			{
-				id: 'console',
-				label: 'Corner console',
-				type: 'console',
-				x: 171.8,
-				y: 28.2,
-				rot: 315,
-				w: 56,
-				d: 18,
-				h: 20,
-			} as Component,
-			{ id: 'tv', label: 'TV', type: 'tv', x: 165.4, y: 34.6, rot: 315, diag: 98, mount: 'stand', center: 48 } as Tv,
-		],
-	},
+	{ name: 'corner', parts: cornerParts },
 ];
 
 const dinings = (): { name: string; d: Dining }[] => {

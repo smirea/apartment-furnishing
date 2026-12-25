@@ -2,7 +2,7 @@
 // Writes council/round-N.html for every round in council/rounds.json: the layout as it was submitted, then each
 // councillor's scores and feedback as a table. `./council.ts [series-dir]` rebuilds them all (default `council`).
 import { join } from 'node:path';
-import { card, PAGE_CSS } from './build.ts';
+import { card, PAGE_CSS, THEME_CSS } from './build.ts';
 import type { Layout } from './model.ts';
 
 type Scores = { overall: number; couch: number; tv: number; dining: number; space: number; plan: number };
@@ -34,10 +34,7 @@ for (const r of rounds) {
 		? `<h3>After this round</h3><ul>${r.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`
 		: '';
 	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Council round ${r.round}</title><style>
-:root{--background:#f6f4ef;--foreground:#1d1d1b;--muted-foreground:#6d6a62;--border:#d9d5cb;--card:#fff;--success:#2f7d4a;--warning:#b5651d;--destructive:#b3261e}
-@media (prefers-color-scheme:dark){:root{--background:#161614;--foreground:#ecebe6;--muted-foreground:#a29f96;--border:#37352f;--card:#1f1f1c;--success:#5cb27a;--warning:#e09a50;--destructive:#ef6b62}}
-body{margin:0;background:var(--background)}
-${PAGE_CSS}
+${THEME_CSS}${PAGE_CSS}
 .wrap{max-width:1200px;margin:0 auto;padding:16px}
 .lr h1{font-size:20px;margin:0 0 4px}
 .verdict{font-weight:700;margin:4px 0 14px}

@@ -2,6 +2,7 @@
 // Brute-force search for seating placements that put the most seats square to a wall-mounted TV.
 // Prefilters on cheap geometry, then runs the full evaluation (routes included) on the best few.
 import {
+	angleBetween,
 	evaluate,
 	frame,
 	pieces,
@@ -28,27 +29,7 @@ const lengths = (process.env.LENS ?? '130,136,142,148,154,160,166').split(',').m
 const results: Cand[] = [];
 const diag = Number(process.argv[2] ?? 98);
 const { screenW } = tvSize(diag);
-const colGap = (s: Seating) => {
-	let g = Infinity;
-	for (const p of pieces(s))
-		for (let i = 0; i < 4; i++) {
-			const a = p.poly[i]!,
-				b = p.poly[(i + 1) % 4]!;
-			const t = Math.max(
-				0,
-				Math.min(
-					1,
-					((ROOM.column.x - a.x) * (b.x - a.x) + (ROOM.column.y - a.y) * (b.y - a.y)) /
-						((b.x - a.x) ** 2 + (b.y - a.y) ** 2),
-				),
-			);
-			g = Math.min(
-				g,
-				Math.hypot(a.x + t * (b.x - a.x) - ROOM.column.x, a.y + t * (b.y - a.y) - ROOM.column.y) - ROOM.column.r,
-			);
-		}
-	return g;
-};
+const colGap = (s: Seating) => Math.min(...pieces(s).map(p => polyCircleDist(p.poly, ROOM.column)));
 
 for (const tvY of (process.env.TVY ?? '55,58,61').split(',').map(Number))
 	for (const length of lengths)
@@ -92,16 +73,10 @@ for (const tvY of (process.env.TVY ?? '55,58,61').split(',').map(Number))
 								fovSum = 0,
 								minW = Infinity;
 							for (const s of ss) {
-								const ang = (u: { x: number; y: number }, v: { x: number; y: number }) =>
-									(Math.acos(
-										Math.max(-1, Math.min(1, (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y)))),
-									) *
-										180) /
-									Math.PI;
 								const toC = { x: C.x - s.eye.x, y: C.y - s.eye.y };
-								const fov = ang({ x: L.x - s.eye.x, y: L.y - s.eye.y }, { x: R.x - s.eye.x, y: R.y - s.eye.y });
-								const off = ang({ x: -1, y: 0 }, { x: -toC.x, y: -toC.y });
-								const turn = ang(s.facing, toC);
+								const fov = angleBetween({ x: L.x - s.eye.x, y: L.y - s.eye.y }, { x: R.x - s.eye.x, y: R.y - s.eye.y });
+								const off = angleBetween({ x: -1, y: 0 }, { x: -toC.x, y: -toC.y });
+								const turn = angleBetween(s.facing, toC);
 								if (fov >= 26 && fov <= 46 && off <= 30 && turn <= 35) prime++;
 								else if (fov >= 20 && off <= 50 && turn <= 65) good++;
 								worstTurn = Math.max(worstTurn, turn);
