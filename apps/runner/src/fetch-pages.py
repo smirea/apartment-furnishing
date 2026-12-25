@@ -17,16 +17,21 @@ EXTRACT = r"""async () => {
 	const meta = (p) => document.querySelector(`meta[property="${p}"],meta[name="${p}"]`)?.content ?? null;
 	const uniq = (a) => [...new Set(a)];
 	const unescape = (s) => s.replace(/\\u002F/g, '/').replace(/\\/g, '');
-	// indexOf scan instead of a regex: Firefox's regex engine overflows its stack on Amazon-sized HTML.
-	const glbs = [];
 	const stop = new Set(['"', "'", ' ', '\n', '(', ')', '<', '>']);
-	for (let i = html.indexOf('.glb'); i !== -1; i = html.indexOf('.glb', i + 4)) {
-		let a = i;
-		while (a > 0 && !stop.has(html[a - 1])) a--;
-		let b = i + 4;
-		while (b < html.length && !stop.has(html[b])) b++;
-		glbs.push(html.slice(a, b));
-	}
+	// The quoted or bracketed tokens that mention `ext`. indexOf scan instead of a regex: Firefox's regex engine
+	// overflows its stack on Amazon-sized HTML.
+	const tokens = (ext) => {
+		const found = [];
+		for (let i = html.indexOf(ext); i !== -1; i = html.indexOf(ext, i + ext.length)) {
+			let a = i;
+			while (a > 0 && !stop.has(html[a - 1])) a--;
+			let b = i + ext.length;
+			while (b < html.length && !stop.has(html[b])) b++;
+			found.push(html.slice(a, b));
+		}
+		return found;
+	};
+	const glbs = tokens('.glb');
 	const models = uniq(glbs.map(unescape))
 		.map((u) => (u.startsWith('http') ? u : u.includes('asset-ingested/') ? 'https://3d.walmartimages.com/' + u.slice(u.indexOf('asset-ingested/')) : null))
 		.filter(Boolean);
@@ -45,10 +50,13 @@ EXTRACT = r"""async () => {
 	};
 	// Shopify stores serve the whole product, gallery included, at <product path>.js. Camoufox evaluates in an
 	// isolated world without the page's globals, so detect the store from its CDN instead of window.Shopify.
-	const shopify = async () =>
-		html.includes('cdn.shopify.com') && location.pathname.includes('/products/')
-			? (await (await fetch(`${location.pathname}.js`)).json()).images.map((u) => (u.startsWith('//') ? `https:${u}` : u))
-			: [];
+	// The gallery and the looks share one request.
+	let shopifyRequest;
+	const shopify = () =>
+		(shopifyRequest ??= (async () =>
+			html.includes('cdn.shopify.com') && location.pathname.includes('/products/')
+				? (await fetch(`${location.pathname}.js`)).json()
+				: null)());
 	// Any other store: the schema.org Product's images.
 	const ldImages = () =>
 		[...document.querySelectorAll('script[type="application/ld+json"]')]
@@ -65,20 +73,20 @@ EXTRACT = r"""async () => {
 	let images = [];
 	try {
 		images = uniq(gallery());
-		if (!images.length) images = uniq(await shopify());
+		if (!images.length) {
+			const product = await shopify();
+			if (product) images = uniq(product.images.map((u) => (u.startsWith('//') ? `https:${u}` : u)));
+		}
 		if (!images.length) images = uniq(ldImages());
 	} catch {}
 	// Linked PDFs, spec sheets first: manufacturers put exact dimensions there that product pages round or omit.
-	const pdfs = [];
-	for (let i = html.indexOf('.pdf'); i !== -1; i = html.indexOf('.pdf', i + 4)) {
-		let a = i;
-		while (a > 0 && !stop.has(html[a - 1])) a--;
-		let b = i + 4;
-		while (b < html.length && !stop.has(html[b])) b++;
+	const pdfs = tokens('.pdf').flatMap((t) => {
 		try {
-			pdfs.push(new URL(unescape(html.slice(a, b)), location.href).href);
-		} catch {}
-	}
+			return [new URL(unescape(t), location.href).href];
+		} catch {
+			return [];
+		}
+	});
 	const documents = uniq(pdfs.filter((u) => /^https?:/.test(u) && /\/[^/]+\.pdf$/i.test(new URL(u).pathname)))
 		.sort((x, y) => Number(/spec|dimension|guide|sheet/i.test(y)) - Number(/spec|dimension|guide|sheet/i.test(x)))
 		.slice(0, 3);
@@ -163,9 +171,7 @@ EXTRACT = r"""async () => {
 	let variations = null;
 	let variationsError = null;
 	try {
-		const shopifyProduct = html.includes('cdn.shopify.com') && location.pathname.includes('/products/')
-			? await (await fetch(`${location.pathname}.js`)).json()
-			: null;
+		const shopifyProduct = await shopify();
 		variations = amazonVariations() ?? walmartVariations() ?? shopifyVariations(shopifyProduct);
 		if (variations && variations.combos.length < 2) variations = null;
 	} catch (error) {

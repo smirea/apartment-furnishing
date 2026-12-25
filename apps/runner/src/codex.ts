@@ -3,7 +3,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tracked } from "./children";
+import { runCli } from "./children";
 
 if (!Bun.which("codex")) throw new Error("codex CLI not found on PATH");
 
@@ -11,20 +11,11 @@ if (!Bun.which("codex")) throw new Error("codex CLI not found on PATH");
 export const CODEX_MODEL = "gpt-6.1-terra";
 
 export async function codex(args: string[], prompt: string, env?: Record<string, string>) {
-  const proc = Bun.spawn(
+  return runCli(
     ["codex", "exec", "-m", CODEX_MODEL, "--skip-git-repo-check", "--ephemeral", ...args, "-"],
-    {
-      stdin: new Blob([prompt]),
-      stdout: "pipe",
-      stderr: "pipe",
-      env: { ...process.env, ...env },
-    },
+    prompt,
+    { env },
   );
-  const [out, err, code] = await tracked(
-    proc,
-    Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
-  );
-  return { out, err, code };
 }
 
 // A single answer shaped by `schema`, from the prompt and any attached images alone. The user config is skipped so its

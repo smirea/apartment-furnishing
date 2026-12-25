@@ -19,7 +19,7 @@ import { readGlb } from "./glb";
 import { listedSize, type ListedDimensions } from "./item-dimensions";
 import { listedLooks } from "./item-variants";
 import { assets, db } from "./remote";
-import { slug } from "./slug";
+import { brandPrefix, slug } from "./slug";
 import { uploadModel } from "./usdz";
 
 export const ROOT = join(import.meta.dir, "../../..");
@@ -275,10 +275,8 @@ ${pageContext(page)}`,
 export async function readDocuments(urls: string[]): Promise<string> {
   const texts = await Promise.all(
     urls.map(async (url) => {
-      const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" } });
-      if (!res.ok) throw new Error(`${res.status} downloading ${url}`);
       const proc = Bun.spawn(["pdftotext", "-layout", "-", "-"], {
-        stdin: new Uint8Array(await res.arrayBuffer()),
+        stdin: new Uint8Array(await download(url)),
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -356,10 +354,7 @@ export async function importProducts(
       );
     if (category && product.category !== category)
       throw new Error(`${product.name} is not a ${category} (read as ${product.category})`);
-    const brandPrefix =
-      product.brand && !product.name.toLowerCase().startsWith(product.brand.toLowerCase())
-        ? `${product.brand} `
-        : "";
+    const prefix = brandPrefix(product.brand, product.name);
     if (page.variationsError)
       log(`  could not read the listing's other looks: ${page.variationsError}`);
     const looks = page.variations && listedLooks(page.variations, lookDimensions);
@@ -368,7 +363,7 @@ export async function importProducts(
     const existing = (await catalog.all()).find(
       (item) => productKey(item.url) === productKey(page.url),
     );
-    const id = existing?.id ?? slug(brandPrefix + product.name);
+    const id = existing?.id ?? slug(prefix + product.name);
 
     const image = await downloadPhotos(id, imageUrl, page.images);
     let model: string | null = null;
@@ -506,17 +501,27 @@ export function groupFurniture(log: (line: string) => void = () => {}) {
   return run;
 }
 
-// Names the type of every item that has none, in one call over the whole catalog so new imports join the groups
-// already in use instead of coining near-duplicates.
-async function assignGroups(log: (line: string) => void) {
-  const all = await catalog.all();
-  const missing = all.filter((item) => !item.group);
+// Names the type of every entry in `table` that has none, in one call over the whole table so new imports join the
+// groups already in use instead of coining near-duplicates.
+export async function groupMissing<T extends { id: string; group?: string | null }>(
+  table: {
+    all(): Promise<T[]>;
+    read(id: string): Promise<T>;
+    put(entry: T): Promise<unknown>;
+  },
+  instructions: string,
+  describe: (entry: T) => string,
+  noun: string,
+  log: (line: string) => void,
+) {
+  const all = await table.all();
+  const missing = all.filter((entry) => !entry.group);
   if (!missing.length) return;
-  const groups = [...new Set(all.map((item) => item.group).filter(Boolean))];
+  const groups = [...new Set(all.map((entry) => entry.group).filter(Boolean))];
   const { assignments } = await codexStructured<{ assignments: { id: string; group: string }[] }>(
-    `Group these furniture products by type, so a furniture list can show each type under a small section header. Keep types high level and plural, in sentence case: for example "Couches", "Chairs", "Dining tables", "Coffee tables", "Standing desks", "Beds", "Lamps", "Rugs". A sectional, a sofa and a loveseat are all "Couches"; an accent chair, a swivel chair and an armchair are all "Chairs". Never split a type by style, material, color or size. Reuse these existing groups where a product fits: ${groups.join(", ") || "none yet"}.
+    `${instructions} Reuse these existing groups where a product fits: ${groups.join(", ") || "none yet"}.
 
-${missing.map((item) => `${item.id}: ${item.name} (${item.category}). ${item.summary}`).join("\n")}`,
+${missing.map(describe).join("\n")}`,
     {
       type: "object",
       additionalProperties: false,
@@ -535,10 +540,19 @@ ${missing.map((item) => `${item.id}: ${item.name} (${item.category}). ${item.sum
     },
   );
   const byId = new Map(assignments.map((a) => [a.id, a.group]));
-  for (const item of missing) {
-    const group = byId.get(item.id);
-    if (!group) throw new Error(`codex assigned no group to ${item.id}`);
-    await catalog.put({ ...(await catalog.read(item.id)), group });
+  for (const entry of missing) {
+    const group = byId.get(entry.id);
+    if (!group) throw new Error(`codex assigned no group to ${entry.id}`);
+    await table.put({ ...(await table.read(entry.id)), group });
   }
-  log(`grouped ${missing.length} item(s): ${[...new Set(byId.values())].join(", ")}`);
+  log(`grouped ${missing.length} ${noun}: ${[...new Set(byId.values())].join(", ")}`);
 }
+
+const assignGroups = (log: (line: string) => void) =>
+  groupMissing(
+    catalog,
+    `Group these furniture products by type, so a furniture list can show each type under a small section header. Keep types high level and plural, in sentence case: for example "Couches", "Chairs", "Dining tables", "Coffee tables", "Standing desks", "Beds", "Lamps", "Rugs". A sectional, a sofa and a loveseat are all "Couches"; an accent chair, a swivel chair and an armchair are all "Chairs". Never split a type by style, material, color or size.`,
+    (item) => `${item.id}: ${item.name} (${item.category}). ${item.summary}`,
+    "item(s)",
+    log,
+  );

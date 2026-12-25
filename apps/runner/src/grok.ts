@@ -1,6 +1,6 @@
 // 3D model builds run on Grok through the grok CLI, signed in with the Mac's own account. Everything else still goes
 // through codex (./codex.ts).
-import { tracked } from "./children";
+import { runCli } from "./children";
 
 if (!Bun.which("grok")) throw new Error("grok CLI not found on PATH");
 
@@ -15,7 +15,7 @@ export async function grok(
   prompt: string,
   { effort, env }: { effort: "low" | "medium" | "high"; env?: Record<string, string> },
 ) {
-  const proc = Bun.spawn(
+  const { out, err, code } = await runCli(
     [
       "grok",
       "-p",
@@ -35,17 +35,8 @@ export async function grok(
       "--output-format",
       "json",
     ],
-    {
-      cwd: work,
-      stdin: new Blob([prompt]),
-      stdout: "pipe",
-      stderr: "pipe",
-      env: { ...process.env, ...env },
-    },
-  );
-  const [out, err, code] = await tracked(
-    proc,
-    Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
+    prompt,
+    { cwd: work, env },
   );
   let result: { is_error?: boolean; result?: string } | null = null;
   try {

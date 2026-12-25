@@ -18,3 +18,23 @@ export async function tracked<T>(child: Subprocess, run: Promise<T>): Promise<T>
     live.delete(child);
   }
 }
+
+// Runs a CLI with `prompt` on stdin until it exits.
+export async function runCli(
+  cmd: string[],
+  prompt: string,
+  { cwd, env }: { cwd?: string; env?: Record<string, string> } = {},
+) {
+  const proc = Bun.spawn(cmd, {
+    cwd,
+    stdin: new Blob([prompt]),
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...env },
+  });
+  const [out, err, code] = await tracked(
+    proc,
+    Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
+  );
+  return { out, err, code };
+}

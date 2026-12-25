@@ -52,7 +52,6 @@ def layout(d, count, chaise):
 
 
 def guide(parts):
-    first = {}
     names = []
     body = "import sand3d as s3d\n\n\ndef sofa():\n"
     for j, p in enumerate(parts):
@@ -61,11 +60,9 @@ def guide(parts):
         w, d, h = p["size"]
         name = f"p{j}"
         names.append(name)
-        if kind not in first:
-            first[kind] = (w, d, h)
         body += f"    {name} = s3d.at({kind}(), x={x}, y={y}, z={round(z - h / 2)})\n"
     body += '    return s3d.assembly("sofa", ' + ", ".join(names) + ")\n\n\n"
-    w, d, h = first["base"]
+    w, d, h = parts[0]["size"]
     body += f"def base(w={w}, d={d}, h={h}):\n    "
     return body
 

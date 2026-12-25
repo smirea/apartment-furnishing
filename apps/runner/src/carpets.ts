@@ -15,7 +15,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { downloadPhotos, fetchPages, pageContext, variationLines } from "./catalog";
-import { slug } from "./slug";
+import { brandPrefix, slug } from "./slug";
 import { codexStructured } from "./codex";
 import { pagesToCapture, type Combo, type Look } from "./carpet-pages";
 import { collectPhotos, runCodex } from "./generate-model";
@@ -214,18 +214,15 @@ ${pageContext(main!)}`,
   }
 
   const existing = (await carpets.all()).find((c) => productKey(c.url) === productKey(main!.url));
-  const brandPrefix =
-    parsed.brand && !parsed.name.toLowerCase().startsWith(parsed.brand.toLowerCase())
-      ? `${parsed.brand} `
-      : "";
-  let id = existing?.id ?? slug(brandPrefix + parsed.name);
+  const prefix = brandPrefix(parsed.brand, parsed.name);
+  let id = existing?.id ?? slug(prefix + parsed.name);
   // Furniture and wall textures keep their photos under the same items/<id>/ folders.
   for (
     let n = 2;
     !existing && ((await carpets.get(id)) || (await assets.list(`${id}/`)).length);
     n++
   )
-    id = `${slug(brandPrefix + parsed.name)}-${n}`;
+    id = `${slug(prefix + parsed.name)}-${n}`;
 
   const fallbackSizes = normalizeSizes(parsed.sizes);
   const variants: CarpetVariant[] = [];

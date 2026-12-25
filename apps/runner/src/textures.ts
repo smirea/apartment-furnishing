@@ -5,8 +5,8 @@ import type { WallTexture } from "@repo/shared/items";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadPhotos, fetchPages, readDocuments, pageContext } from "./catalog";
-import { slug } from "./slug";
+import { downloadPhotos, fetchPages, groupMissing, readDocuments, pageContext } from "./catalog";
+import { brandPrefix, slug } from "./slug";
 import { codexStructured } from "./codex";
 import { collectPhotos, runCodex } from "./generate-model";
 import { assets, db } from "./remote";
@@ -110,14 +110,11 @@ export async function importTextures(
     }
     const { imageUrl, ...panel } = result;
     const existing = known.find((t) => productKey(t.url) === productKey(page.url));
-    const brandPrefix =
-      panel.brand && !panel.name.toLowerCase().startsWith(panel.brand.toLowerCase())
-        ? `${panel.brand} `
-        : "";
-    let id = existing?.id ?? slug(brandPrefix + panel.name);
+    const prefix = brandPrefix(panel.brand, panel.name);
+    let id = existing?.id ?? slug(prefix + panel.name);
     // Colorways of one product line can come back with the same name; never let one overwrite another.
     for (let n = 2; !existing && known.some((t) => t.id === id); n++)
-      id = `${slug(brandPrefix + panel.name)}-${n}`;
+      id = `${slug(prefix + panel.name)}-${n}`;
     const texture: WallTexture = {
       id,
       url: page.url.split("?")[0]!,
@@ -146,41 +143,15 @@ export async function importTextures(
 }
 
 // Names the product type of every texture that has none, in one call over the whole collection so colorways of a
-// line share a group and new imports join the groups already in use.
-export async function assignGroups(log: (line: string) => void = () => {}) {
-  const all = await textures.all();
-  const missing = all.filter((t) => !t.group);
-  if (!missing.length) return;
-  const groups = [...new Set(all.map((t) => t.group).filter(Boolean))];
-  const { assignments } = await codexStructured<{ assignments: { id: string; group: string }[] }>(
-    `Group these wall-panel products by product type, so a wall-texture picker can show each type as one row of color swatches. A type is the product line and construction, never the color or the felt: for example "Ultralight slats", "Ultralight wide slats", "Full accent panels", "Truewood Lite slats", "Solid wood slats", "Paint-ready fluted", "Hexagon tiles". Keep names short and in sentence case. Reuse these existing groups where a product fits: ${groups.join(", ") || "none yet"}.
-
-${missing.map((t) => `${t.id}: ${t.name} (${t.url}). ${t.summary}`).join("\n")}`,
-    {
-      type: "object",
-      additionalProperties: false,
-      required: ["assignments"],
-      properties: {
-        assignments: {
-          type: "array",
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["id", "group"],
-            properties: { id: { type: "string" }, group: { type: "string" } },
-          },
-        },
-      },
-    },
+// line share a group.
+export const assignGroups = (log: (line: string) => void = () => {}) =>
+  groupMissing(
+    textures,
+    `Group these wall-panel products by product type, so a wall-texture picker can show each type as one row of color swatches. A type is the product line and construction, never the color or the felt: for example "Ultralight slats", "Ultralight wide slats", "Full accent panels", "Truewood Lite slats", "Solid wood slats", "Paint-ready fluted", "Hexagon tiles". Keep names short and in sentence case.`,
+    (t) => `${t.id}: ${t.name} (${t.url}). ${t.summary}`,
+    "texture(s)",
+    log,
   );
-  const byId = new Map(assignments.map((a) => [a.id, a.group]));
-  for (const t of missing) {
-    const group = byId.get(t.id);
-    if (!group) throw new Error(`codex assigned no group to ${t.id}`);
-    await textures.put({ ...(await textures.read(t.id)), group });
-  }
-  log(`grouped ${missing.length} texture(s): ${[...new Set(byId.values())].join(", ")}`);
-}
 
 export const importTexture = async (url: string, log?: (line: string) => void) =>
   (await importTextures([url], log))[0]!;

@@ -30,3 +30,6 @@ data/
 
 # rendered from ideas/ by scripts/build-ideas.ts
 apps/ui/static/ideas
+
+# Python bytecode
+__pycache__
